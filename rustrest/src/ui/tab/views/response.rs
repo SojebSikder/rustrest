@@ -1,6 +1,6 @@
 use super::super::Tab;
 use super::super::messages::TabMessage;
-use super::super::types::{ResponseSubTab, ResponseView, SavedResponse};
+use super::super::types::{ResponseMode, ResponseSubTab, ResponseView, SavedResponse};
 use crate::ui::context_menu::{TabFieldTarget, with_context_menu};
 use crate::ui::tokens::{
     RADIUS_MD, RADIUS_SM, SPACE_LG, SPACE_MD, SPACE_SM, TEXT_BASE, TEXT_BODY, TEXT_SMALL,
@@ -218,6 +218,35 @@ where
     }
 
     resp_tab_bar.into()
+}
+
+/// the Pretty / Raw / Preview tabs above the response body. Pretty comes
+/// back in the format it was last left in (JSON, Hex or Base64).
+fn response_mode_bar<Message>(
+    tab: &Tab,
+    wrap_msg: impl Fn(TabMessage) -> Message + Copy + 'static,
+) -> Element<'static, Message>
+where
+    Message: Clone + 'static,
+{
+    let active = tab.response_view.mode();
+    let mut bar = row![].spacing(SPACE_SM).align_y(Alignment::Center);
+    for mode in ResponseMode::ALL {
+        let is_active = mode == active;
+        let mut btn = button(text(mode.label()).size(TEXT_BODY))
+            .padding([5, 12])
+            .style(subtab_style(is_active));
+        if !is_active {
+            let view = match mode {
+                ResponseMode::Pretty => tab.response_pretty_format,
+                ResponseMode::Raw => ResponseView::Raw,
+                ResponseMode::Preview => ResponseView::Preview,
+            };
+            btn = btn.on_press(wrap_msg(TabMessage::ResponseViewChanged(view)));
+        }
+        bar = bar.push(btn);
+    }
+    bar.into()
 }
 
 fn status_color(status: u16) -> iced::Color {
@@ -529,16 +558,36 @@ where
                 }
 
                 ResponseSubTab::Body => {
-                    let view_dropdown =
-                        pick_list(&ResponseView::ALL[..], Some(tab.response_view), move |v| {
-                            wrap_msg(TabMessage::ResponseViewChanged(v))
-                        })
-                        .padding([4, 10]);
-
                     let foldable = tab.response_fold.has_regions();
-                    let mut view_toggle_bar = row![view_dropdown]
+                    let mut view_toggle_bar = row![response_mode_bar(tab, wrap_msg)]
                         .spacing(SPACE_MD)
                         .align_y(Alignment::Center);
+                    if tab.response_view.mode() == ResponseMode::Pretty {
+                        view_toggle_bar = view_toggle_bar.push(
+                            pick_list(
+                                &ResponseView::PRETTY_FORMATS[..],
+                                Some(tab.response_view),
+                                move |v| wrap_msg(TabMessage::ResponseViewChanged(v)),
+                            )
+                            .padding([4, 10]),
+                        );
+                    }
+                    if tab.response_view == ResponseView::Base64 {
+                        // copies one unbroken string, not the wrapped editor text.
+                        // built only on click, never per frame
+                        let bytes = resp.body_bytes.clone();
+                        view_toggle_bar =
+                            view_toggle_bar.push(Space::new().width(Length::Fill)).push(
+                                button(text("Copy Base64").size(TEXT_BODY))
+                                    .padding([4, 10])
+                                    .style(secondary_button)
+                                    .on_press_with(move || {
+                                        wrap_msg(TabMessage::CopyToClipboard(
+                                            crate::http_client::base64_encode(&bytes),
+                                        ))
+                                    }),
+                            );
+                    }
                     if foldable {
                         view_toggle_bar = view_toggle_bar
                             .push(Space::new().width(Length::Fill))
@@ -628,9 +677,21 @@ where
                         }
                     });
 
+                    let body_pane: Element<Message> = match tab.response_view {
+                        ResponseView::Preview if tab.response_preview.is_some() => {
+                            image_preview(tab, resp)
+                        }
+                        ResponseView::Json | ResponseView::Raw | ResponseView::Preview
+                            if resp.body_kind.is_binary() =>
+                        {
+                            binary_summary(resp, tab.response_view)
+                        }
+                        _ => response_editor.into(),
+                    };
+
                     column![
                         view_toggle_bar,
-                        container(response_editor)
+                        container(body_pane)
                             .style(editor_surface)
                             .width(Length::Fill)
                             .height(Length::Fill)
@@ -726,6 +787,93 @@ where
         .style(|_theme: &iced::Theme| chip(crate::theme::colors().error, 0.08, 0.3))
         .into(),
     }
+}
+
+/// `"image/png · 21.3 KB"`, or just the size when there's no `Content-Type`
+fn body_caption(resp: &crate::http_client::HttpResponse) -> String {
+    let size = crate::ui::badge::format_bytes(resp.body_bytes.len() as u64);
+    match resp
+        .headers
+        .get("content-type")
+        .map(|ct| ct.split(';').next().unwrap_or_default().trim())
+        .filter(|ct| !ct.is_empty())
+    {
+        Some(ct) => format!("{ct} · {size}"),
+        None => size,
+    }
+}
+
+/// the Preview view of an image or SVG response, scaled down to fit
+fn image_preview<'a, Message>(
+    tab: &'a Tab,
+    resp: &'a crate::http_client::HttpResponse,
+) -> Element<'a, Message>
+where
+    Message: Clone + 'static,
+{
+    use super::super::state::ResponsePreview;
+    use iced::ContentFit;
+
+    let picture: Element<'a, Message> = match &tab.response_preview {
+        ResponsePreview::Image(handle) => iced::widget::image(handle.clone())
+            .content_fit(ContentFit::ScaleDown)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        ResponsePreview::Svg(handle) => iced::widget::svg(handle.clone())
+            .content_fit(ContentFit::ScaleDown)
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .into(),
+        ResponsePreview::None => Space::new().into(),
+    };
+
+    column![
+        container(picture).center(Length::Fill).padding(SPACE_LG),
+        text(body_caption(resp))
+            .size(TEXT_SMALL)
+            .color(crate::theme::colors().text_muted),
+    ]
+    .spacing(SPACE_SM)
+    .padding(SPACE_MD)
+    .align_x(Alignment::Center)
+    .into()
+}
+
+/// stands in for the body of a binary response in the views that would otherwise print it as text
+fn binary_summary<'a, Message>(
+    resp: &crate::http_client::HttpResponse,
+    view: ResponseView,
+) -> Element<'a, Message>
+where
+    Message: Clone + 'static,
+{
+    let hint = if view == ResponseView::Preview {
+        "No preview is available for this content type. Switch to Hex or Base64 to inspect the bytes."
+    } else {
+        "This response isn't text. Switch to Preview, Hex or Base64 to inspect it."
+    };
+    container(
+        column![
+            text(format!(
+                "Binary response ({})",
+                crate::ui::badge::format_bytes(resp.body_bytes.len() as u64)
+            ))
+            .size(TEXT_SUBTITLE)
+            .font(semibold()),
+            text(body_caption(resp))
+                .size(TEXT_BODY)
+                .color(crate::theme::colors().text_muted),
+            text(hint)
+                .size(TEXT_BODY)
+                .color(crate::theme::colors().text_muted),
+        ]
+        .spacing(SPACE_SM)
+        .align_x(Alignment::Center),
+    )
+    .center(Length::Fill)
+    .padding(SPACE_LG)
+    .into()
 }
 
 /// renders a previously-saved response snapshot, read-only

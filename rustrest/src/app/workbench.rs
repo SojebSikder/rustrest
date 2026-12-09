@@ -11,9 +11,9 @@ use crate::message::Message;
 use crate::ui::context_menu::{ContextMenu, FieldTarget};
 use crate::ui::save_request_model::types::SaveRequestModalState;
 use crate::ui::tab::TabMessage;
-use crate::ui::tab::types::{KeyValuePair, ResponseView};
+use crate::ui::tab::types::KeyValuePair;
 use crate::ui::toast::toast::ToastStatus;
-use crate::utils::{find_request_mut, format_json_or_fallback, insert_nested_request};
+use crate::utils::{find_request_mut, insert_nested_request};
 use iced::Task;
 use tokio_util::sync::CancellationToken;
 
@@ -330,16 +330,14 @@ pub fn active_tab_message(app: &mut Rustrest, tab_msg: TabMessage) -> Task<Messa
 
     if let Some(tab_state) = app.tabs.get_mut(active_idx) {
         if let TabMessage::ResponseViewChanged(view) = tab_msg {
-            tab_state.tab.response_view = view;
-            if let Some(Ok(resp)) = &tab_state.tab.response {
-                let body_text = match view {
-                    ResponseView::Json => format_json_or_fallback(&resp.body),
-                    ResponseView::Raw => resp.body.clone(),
-                };
-                tab_state
-                    .tab
-                    .set_response_text(&body_text, view == ResponseView::Json);
+            let tab = &mut tab_state.tab;
+            tab.select_response_view(view);
+            // taken out so the tab can be borrowed mutably while reading it
+            let response = tab.response.take();
+            if let Some(Ok(resp)) = &response {
+                tab.refresh_response_body(resp);
             }
+            tab.response = response;
         } else {
             syncs_saved_responses = matches!(
                 tab_msg,
@@ -675,6 +673,8 @@ pub fn sse_stream_event(
             tab.response = Some(Ok(crate::http_client::HttpResponse {
                 status,
                 body: String::new(),
+                body_bytes: Default::default(),
+                body_kind: Default::default(),
                 headers: headers.into_iter().collect(),
                 elapsed: std::time::Duration::ZERO,
                 test_results: Vec::new(),
@@ -719,15 +719,11 @@ pub fn response_received(
         tab.is_loading = false;
 
         match &res {
-            Ok(resp) => {
-                let initial_body = match tab.response_view {
-                    ResponseView::Json => format_json_or_fallback(&resp.body),
-                    ResponseView::Raw => resp.body.clone(),
-                };
-                let is_json = tab.response_view == ResponseView::Json;
-                tab.set_response_text(&initial_body, is_json);
+            Ok(resp) => tab.show_response(resp),
+            Err(err_msg) => {
+                tab.response_preview = Default::default();
+                tab.set_response_text(err_msg, false);
             }
-            Err(err_msg) => tab.set_response_text(err_msg, false),
         }
 
         let mut test_results = Vec::new();

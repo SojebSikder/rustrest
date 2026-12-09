@@ -114,15 +114,36 @@ impl std::fmt::Display for RawType {
 pub enum ResponseView {
     Raw,
     Json,
+    /// the rendered body: an image for image/SVG responses, a summary for
+    /// other binary ones, the plain text otherwise
+    Preview,
+    /// hex dump of the raw bytes
+    Hex,
+    /// the raw bytes Base64-encoded
+    Base64,
 }
 
 impl ResponseView {
-    pub const ALL: [ResponseView; 2] = [ResponseView::Raw, ResponseView::Json];
+    /// the formats offered by the Pretty tab's dropdown
+    pub const PRETTY_FORMATS: [ResponseView; 3] =
+        [ResponseView::Json, ResponseView::Hex, ResponseView::Base64];
+
+    /// which Pretty / Raw / Preview tab this view belongs to
+    pub fn mode(self) -> ResponseMode {
+        match self {
+            ResponseView::Raw => ResponseMode::Raw,
+            ResponseView::Preview => ResponseMode::Preview,
+            ResponseView::Json | ResponseView::Hex | ResponseView::Base64 => ResponseMode::Pretty,
+        }
+    }
 
     pub fn label(&self) -> &str {
         match self {
             ResponseView::Raw => "Raw",
             ResponseView::Json => "JSON",
+            ResponseView::Preview => "Preview",
+            ResponseView::Hex => "Hex",
+            ResponseView::Base64 => "Base64",
         }
     }
 }
@@ -130,6 +151,31 @@ impl ResponseView {
 impl fmt::Display for ResponseView {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.label())
+    }
+}
+
+/// the Postman-style Pretty / Raw / Preview tabs above the response body
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResponseMode {
+    /// formatted body; the format (JSON, Hex, Base64) is picked in a dropdown
+    Pretty,
+    Raw,
+    Preview,
+}
+
+impl ResponseMode {
+    pub const ALL: [ResponseMode; 3] = [
+        ResponseMode::Pretty,
+        ResponseMode::Raw,
+        ResponseMode::Preview,
+    ];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            ResponseMode::Pretty => "Pretty",
+            ResponseMode::Raw => "Raw",
+            ResponseMode::Preview => "Preview",
+        }
     }
 }
 
