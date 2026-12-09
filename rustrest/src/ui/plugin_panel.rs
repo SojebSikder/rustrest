@@ -382,7 +382,11 @@ pub(crate) fn render_node<'a>(
                     ));
                 }
             }
-            widget.into()
+            if disabled || style.secure == Some(true) {
+                widget.into()
+            } else {
+                crate::ui::undo::input(widget, value.as_str())
+            }
         }
 
         UiNode::Checkbox { id, label, checked } => {

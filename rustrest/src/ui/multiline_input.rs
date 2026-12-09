@@ -151,6 +151,7 @@ where
     } else {
         editor
     };
+    let editor = crate::ui::undo::editor(editor, content);
 
     column![
         scroll_editor(editor, content, f32::from(padding), text_spec),

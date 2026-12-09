@@ -1,5 +1,6 @@
 use crate::ui::context_menu::{FieldTarget, with_context_menu};
 use crate::ui::modal::{card, danger_text_color, muted_text_color};
+use crate::ui::undo;
 use crate::{app::Rustrest, message::Message};
 use iced::widget::{Space, button, column, pick_list, row, text, text_input};
 use iced::{Element, Font, Length, Theme};
@@ -29,11 +30,14 @@ pub fn view_save_request_modal(app: &Rustrest) -> Option<Element<'_, Message>> {
             color: Some(muted_text_color(theme)),
         });
     let name_input = with_context_menu(
-        text_input("e.g. Get user profile", &modal.request_name)
-            .on_input(Message::SaveRequestNameChanged)
-            .padding([8, 12])
-            .size(14)
-            .width(Length::Fill),
+        undo::input(
+            text_input("e.g. Get user profile", &modal.request_name)
+                .on_input(Message::SaveRequestNameChanged)
+                .padding([8, 12])
+                .size(14)
+                .width(Length::Fill),
+            &modal.request_name,
+        ),
         Message::ShowTextFieldContextMenu(FieldTarget::SaveRequestName, modal.request_name.clone()),
     );
 

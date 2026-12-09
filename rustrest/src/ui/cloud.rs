@@ -6,6 +6,7 @@ use crate::message::Message;
 use crate::ui::modal::{card, danger_text_color, muted_text_color};
 use crate::ui::spinner::spinner_with_label;
 use crate::ui::tokens::{RADIUS_SM, chip, semibold, tint};
+use crate::ui::undo;
 use iced::widget::text::Wrapping;
 use iced::widget::{
     Column, Space, button, column, container, pick_list, row, rule, scrollable, text, text_input,
@@ -279,14 +280,22 @@ fn sign_in_view<'a>(modal: &'a CloudModal) -> Column<'a, Message> {
         text_input(placeholder, value).size(13).padding([7, 10])
     };
 
-    let mut form =
-        column![input("Server URL", &modal.server_url).on_input(Message::CloudServerUrlChanged)]
-            .spacing(8);
+    let mut form = column![undo::input(
+        input("Server URL", &modal.server_url).on_input(Message::CloudServerUrlChanged),
+        &modal.server_url,
+    )]
+    .spacing(8);
     if modal.sign_up {
-        form = form.push(input("Your name", &modal.name).on_input(Message::CloudNameChanged));
+        form = form.push(undo::input(
+            input("Your name", &modal.name).on_input(Message::CloudNameChanged),
+            &modal.name,
+        ));
     }
     form = form
-        .push(input("Email", &modal.email).on_input(Message::CloudEmailChanged))
+        .push(undo::input(
+            input("Email", &modal.email).on_input(Message::CloudEmailChanged),
+            &modal.email,
+        ))
         .push(
             input("Password", &modal.password)
                 .on_input(Message::CloudPasswordChanged)
@@ -360,12 +369,15 @@ fn team_section<'a>(modal: &'a CloudModal, team: Option<&'a Team>) -> Element<'a
         Some(name) => {
             content = content.push(
                 row![
-                    text_input("Team name", name)
-                        .on_input(Message::CloudRenameTeamChanged)
-                        .on_submit(Message::CloudSubmitRenameTeam)
-                        .size(13)
-                        .padding([6, 10])
-                        .width(Length::Fill),
+                    undo::input(
+                        text_input("Team name", name)
+                            .on_input(Message::CloudRenameTeamChanged)
+                            .on_submit(Message::CloudSubmitRenameTeam)
+                            .size(13)
+                            .padding([6, 10])
+                            .width(Length::Fill),
+                        name
+                    ),
                     small_button("Save")
                         .on_press_maybe(
                             (!modal.busy && !name.trim().is_empty())
@@ -450,12 +462,15 @@ fn team_section<'a>(modal: &'a CloudModal, team: Option<&'a Team>) -> Element<'a
 
     content = content.push(divider()).push(
         row![
-            text_input("New team name", &modal.new_team_name)
-                .on_input(Message::CloudNewTeamNameChanged)
-                .on_submit(Message::CloudCreateTeam)
-                .size(13)
-                .padding([6, 10])
-                .width(Length::Fill),
+            undo::input(
+                text_input("New team name", &modal.new_team_name)
+                    .on_input(Message::CloudNewTeamNameChanged)
+                    .on_submit(Message::CloudCreateTeam)
+                    .size(13)
+                    .padding([6, 10])
+                    .width(Length::Fill),
+                &modal.new_team_name
+            ),
             small_button("Create team")
                 .on_press_maybe(
                     (!modal.busy && !modal.new_team_name.trim().is_empty())
@@ -846,12 +861,15 @@ fn members_section<'a>(
         content = content.push(divider()).push(
             column![
                 row![
-                    text_input("Teammate's email", &modal.invite_email)
-                        .on_input(Message::CloudInviteEmailChanged)
-                        .on_submit(Message::CloudInvite)
-                        .size(13)
-                        .padding([6, 10])
-                        .width(Length::Fill),
+                    undo::input(
+                        text_input("Teammate's email", &modal.invite_email)
+                            .on_input(Message::CloudInviteEmailChanged)
+                            .on_submit(Message::CloudInvite)
+                            .size(13)
+                            .padding([6, 10])
+                            .width(Length::Fill),
+                        &modal.invite_email
+                    ),
                     pick_list(
                         &Role::ALL[..],
                         Some(modal.invite_role),

@@ -4,6 +4,7 @@ use crate::app::Rustrest;
 use crate::message::Message;
 use crate::ui::modal::card;
 use crate::ui::tokens::RADIUS_MD;
+use crate::ui::undo;
 use iced::widget::{Id, Space, button, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Font, Length};
 use rustrest_command_palette::{Command, PaletteState, filter};
@@ -42,12 +43,15 @@ pub fn view<'a>(app: &'a Rustrest, state: &'a PaletteState) -> Element<'a, Messa
     let colors = crate::theme::colors();
     let selected_name = app.theme.selection.resolve(app.theme.system).0.to_string();
 
-    let input = text_input("Select Theme...", &state.query)
-        .id(input_id())
-        .on_input(Message::ThemeSelectorQueryChanged)
-        .on_submit(Message::ThemeSelectorConfirm)
-        .padding(10)
-        .size(15);
+    let input = undo::input(
+        text_input("Select Theme...", &state.query)
+            .id(input_id())
+            .on_input(Message::ThemeSelectorQueryChanged)
+            .on_submit(Message::ThemeSelectorConfirm)
+            .padding(10)
+            .size(15),
+        &state.query,
+    );
 
     let mut list = column![].spacing(2);
     if matches.is_empty() {

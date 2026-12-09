@@ -155,6 +155,7 @@ pub fn markdown_doc_view<'a, Message: Clone + 'a>(
         .height(Length::Fill);
     // the editor's live selection is looked up when the menu renders
     let editor = with_context_menu(editor, on_context_menu(DocsField::Editor, String::new()));
+    let editor = crate::ui::undo::editor(editor, &doc.editor);
     row![
         container(editor)
             .style(editor_surface)

@@ -3,6 +3,7 @@ use crate::message::Message;
 use crate::theme::{Appearance, ThemeMode, ThemeSelection};
 use crate::ui::modal::{card, muted_text_color};
 use crate::ui::tokens::RADIUS_MD;
+use crate::ui::undo;
 use iced::widget::{button, checkbox, column, container, pick_list, row, text, text_input};
 use iced::{Alignment, Font, Length, Theme};
 
@@ -343,10 +344,16 @@ fn view_proxy_tab(app: &Rustrest) -> iced::Element<'_, Message> {
         field(
             "Server",
             row![
-                input("proxy.example.com", &proxy.host, ProxyEdit::Host).width(Length::Fill),
+                undo::input(
+                    input("proxy.example.com", &proxy.host, ProxyEdit::Host).width(Length::Fill),
+                    &proxy.host,
+                ),
                 text(":").size(13),
-                input("8080", &app.settings.proxy_port_input, ProxyEdit::Port)
-                    .width(Length::Fixed(80.0)),
+                undo::input(
+                    input("8080", &app.settings.proxy_port_input, ProxyEdit::Port)
+                        .width(Length::Fixed(80.0)),
+                    &app.settings.proxy_port_input,
+                ),
             ]
             .spacing(6)
             .align_y(Alignment::Center)
@@ -362,9 +369,10 @@ fn view_proxy_tab(app: &Rustrest) -> iced::Element<'_, Message> {
         content = content
             .push(field(
                 "Username",
-                input("", &proxy.username, ProxyEdit::Username)
-                    .width(Length::Fill)
-                    .into(),
+                undo::input(
+                    input("", &proxy.username, ProxyEdit::Username).width(Length::Fill),
+                    &proxy.username,
+                ),
             ))
             .push(field(
                 "Password",
@@ -386,9 +394,11 @@ fn view_proxy_tab(app: &Rustrest) -> iced::Element<'_, Message> {
     content
         .push(field(
             "Bypass",
-            input("localhost, *.internal", &proxy.bypass, ProxyEdit::Bypass)
-                .width(Length::Fill)
-                .into(),
+            undo::input(
+                input("localhost, *.internal", &proxy.bypass, ProxyEdit::Bypass)
+                    .width(Length::Fill),
+                &proxy.bypass,
+            ),
         ))
         .push(hint(
             "Comma-separated hosts that skip the proxy. *.example.com matches subdomains.",
