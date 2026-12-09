@@ -12,6 +12,7 @@ use crate::ui::tokens::{
     SPACE_LG, SPACE_MD, SPACE_XL, TEXT_BODY, TEXT_TITLE, icon_button, secondary_button,
     subtab_style,
 };
+use crate::ui::undo;
 use iced::widget::{button, checkbox, column, container, radio, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length, Theme};
 
@@ -209,14 +210,19 @@ pub fn render_collection_root<'a>(
                                 }
                             }),
                             with_context_menu(
-                                text_input("Variable key...", &key_str)
-                                    .on_input(move |new_key| Message::CollectionVariableChanged {
-                                        collection_id,
-                                        index: idx,
-                                        key: new_key,
-                                        value: val_str_for_key_input.clone(),
-                                    })
-                                    .width(Length::FillPortion(2)),
+                                undo::input(
+                                    text_input("Variable key...", &key_str)
+                                        .on_input(move |new_key| {
+                                            Message::CollectionVariableChanged {
+                                                collection_id,
+                                                index: idx,
+                                                key: new_key,
+                                                value: val_str_for_key_input.clone(),
+                                            }
+                                        })
+                                        .width(Length::FillPortion(2)),
+                                    &key_str
+                                ),
                                 Message::ShowTextFieldContextMenu(
                                     FieldTarget::CollectionVarKey {
                                         collection_id,
@@ -226,14 +232,19 @@ pub fn render_collection_root<'a>(
                                 ),
                             ),
                             with_context_menu(
-                                text_input("Value...", &val_str)
-                                    .on_input(move |new_val| Message::CollectionVariableChanged {
-                                        collection_id,
-                                        index: idx,
-                                        key: key_str_for_val_input.clone(),
-                                        value: new_val,
-                                    })
-                                    .width(Length::FillPortion(3)),
+                                undo::input(
+                                    text_input("Value...", &val_str)
+                                        .on_input(move |new_val| {
+                                            Message::CollectionVariableChanged {
+                                                collection_id,
+                                                index: idx,
+                                                key: key_str_for_val_input.clone(),
+                                                value: new_val,
+                                            }
+                                        })
+                                        .width(Length::FillPortion(3)),
+                                    &val_str
+                                ),
                                 Message::ShowTextFieldContextMenu(
                                     FieldTarget::CollectionVarValue {
                                         collection_id,

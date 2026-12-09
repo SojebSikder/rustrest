@@ -10,6 +10,7 @@ use crate::ui::tokens::{
     SPACE_MD, SPACE_SM, SPACE_XS, TEXT_BASE, TEXT_BODY, TEXT_CAPTION, TEXT_SMALL, card_surface,
     icon_button, input_style, list_row, primary_button, secondary_button, semibold,
 };
+use crate::ui::undo;
 use crate::ui::unsaved::{
     collection_is_unsaved, folder_is_unsaved, request_is_unsaved, unsaved_dot,
 };
@@ -230,13 +231,16 @@ fn collection_filter<'q>(
 
 fn render_search_box(app: &Rustrest) -> Element<'_, Message> {
     let mut search_row = row![with_context_menu(
-        text_input("Search collections", &app.sidebar.search_query)
-            .id(search_input_id())
-            .on_input(Message::SidebarSearchChanged)
-            .size(TEXT_BODY)
-            .style(input_style)
-            .padding([4, 8])
-            .width(Length::Fill),
+        undo::input(
+            text_input("Search collections", &app.sidebar.search_query)
+                .id(search_input_id())
+                .on_input(Message::SidebarSearchChanged)
+                .size(TEXT_BODY)
+                .style(input_style)
+                .padding([4, 8])
+                .width(Length::Fill),
+            &app.sidebar.search_query
+        ),
         Message::ShowTextFieldContextMenu(
             FieldTarget::SidebarSearch,
             app.sidebar.search_query.clone(),
@@ -288,13 +292,16 @@ pub fn render_sidebar(app: &Rustrest) -> Element<'_, Message> {
             let collection_header_title: Element<'_, Message> = if is_editing_col {
                 row![
                     with_context_menu(
-                        text_input("Collection Name...", &col.info.name)
-                            .on_input(move |txt| Message::CollectionNameChanged(col_id, txt))
-                            .on_submit(Message::SaveCollectionNamePressed(col_id))
-                            .size(TEXT_BASE)
-                            .style(input_style)
-                            .width(Length::Fixed(120.0))
-                            .padding(2),
+                        undo::input(
+                            text_input("Collection Name...", &col.info.name)
+                                .on_input(move |txt| Message::CollectionNameChanged(col_id, txt))
+                                .on_submit(Message::SaveCollectionNamePressed(col_id))
+                                .size(TEXT_BASE)
+                                .style(input_style)
+                                .width(Length::Fixed(120.0))
+                                .padding(2),
+                            &col.info.name
+                        ),
                         Message::ShowTextFieldContextMenu(
                             FieldTarget::CollectionName(col_id),
                             col.info.name.clone(),
@@ -623,13 +630,16 @@ pub fn render_workspace_selector(app: &Rustrest) -> Element<'_, Message> {
         let current_name = active_name.clone().unwrap_or_default();
         row![
             with_context_menu(
-                text_input("Workspace Name...", &current_name)
-                    .on_input(move |txt| Message::WorkspaceNameChanged(active_id, txt))
-                    .on_submit(Message::SaveWorkspaceNamePressed(active_id))
-                    .size(TEXT_BASE)
-                    .style(input_style)
-                    .width(Length::Fixed(140.0))
-                    .padding([4, 8]),
+                undo::input(
+                    text_input("Workspace Name...", &current_name)
+                        .on_input(move |txt| Message::WorkspaceNameChanged(active_id, txt))
+                        .on_submit(Message::SaveWorkspaceNamePressed(active_id))
+                        .size(TEXT_BASE)
+                        .style(input_style)
+                        .width(Length::Fixed(140.0))
+                        .padding([4, 8]),
+                    &current_name
+                ),
                 Message::ShowTextFieldContextMenu(
                     FieldTarget::WorkspaceName(active_id),
                     current_name.clone(),
@@ -727,20 +737,23 @@ fn render_sidebar_item<'a>(
             let folder_title: Element<'_, Message> = if is_editing_folder {
                 row![
                     with_context_menu(
-                        text_input("Folder Name...", &folder.name)
-                            .on_input(move |txt| Message::FolderNameChanged {
-                                collection_id,
-                                folder_path: path_for_change.clone(),
-                                new_name: txt,
-                            })
-                            .on_submit(Message::SaveFolderNamePressed {
-                                collection_id,
-                                folder_path: path_for_save.clone(),
-                            })
-                            .size(TEXT_BASE)
-                            .style(input_style)
-                            .width(Length::Fixed(110.0))
-                            .padding(2),
+                        undo::input(
+                            text_input("Folder Name...", &folder.name)
+                                .on_input(move |txt| Message::FolderNameChanged {
+                                    collection_id,
+                                    folder_path: path_for_change.clone(),
+                                    new_name: txt,
+                                })
+                                .on_submit(Message::SaveFolderNamePressed {
+                                    collection_id,
+                                    folder_path: path_for_save.clone(),
+                                })
+                                .size(TEXT_BASE)
+                                .style(input_style)
+                                .width(Length::Fixed(110.0))
+                                .padding(2),
+                            &folder.name
+                        ),
                         Message::ShowTextFieldContextMenu(
                             FieldTarget::FolderName {
                                 collection_id,
@@ -848,20 +861,23 @@ fn render_sidebar_item<'a>(
 
             let request_title: Element<'_, Message> = if is_editing_request {
                 row![
-                    text_input("Request Name...", &req_node.name)
-                        .on_input(move |txt| Message::RequestNameChanged {
-                            collection_id,
-                            request_id: req_id,
-                            new_name: txt,
-                        })
-                        .on_submit(Message::SaveRequestNamePressed {
-                            collection_id,
-                            request_id: req_id,
-                        })
-                        .style(input_style)
-                        .width(Length::Fixed(120.0))
-                        .padding(2)
-                        .size(TEXT_BASE),
+                    undo::input(
+                        text_input("Request Name...", &req_node.name)
+                            .on_input(move |txt| Message::RequestNameChanged {
+                                collection_id,
+                                request_id: req_id,
+                                new_name: txt,
+                            })
+                            .on_submit(Message::SaveRequestNamePressed {
+                                collection_id,
+                                request_id: req_id,
+                            })
+                            .style(input_style)
+                            .width(Length::Fixed(120.0))
+                            .padding(2)
+                            .size(TEXT_BASE),
+                        &req_node.name
+                    ),
                     button(text("Save").size(10))
                         .on_press(Message::SaveRequestNamePressed {
                             collection_id,
@@ -974,18 +990,21 @@ fn render_saved_response_row<'a>(
 
     if is_editing {
         row![
-            text_input("Response Name...", &example.name)
-                .on_input(move |txt| Message::SavedResponseNameChanged {
-                    collection_id,
-                    request_id,
-                    index,
-                    new_name: txt,
-                })
-                .on_submit(Message::SaveSavedResponseNamePressed)
-                .style(input_style)
-                .width(Length::Fixed(120.0))
-                .padding(2)
-                .size(TEXT_BODY),
+            undo::input(
+                text_input("Response Name...", &example.name)
+                    .on_input(move |txt| Message::SavedResponseNameChanged {
+                        collection_id,
+                        request_id,
+                        index,
+                        new_name: txt,
+                    })
+                    .on_submit(Message::SaveSavedResponseNamePressed)
+                    .style(input_style)
+                    .width(Length::Fixed(120.0))
+                    .padding(2)
+                    .size(TEXT_BODY),
+                &example.name
+            ),
             button(text("Save").size(10))
                 .on_press(Message::SaveSavedResponseNamePressed)
                 .style(button::text)

@@ -2,6 +2,7 @@ use crate::app::Rustrest;
 use crate::message::Message;
 use crate::ui::modal::{card, danger_text_color, muted_text_color};
 use crate::ui::spinner::spinner_with_label;
+use crate::ui::undo;
 use iced::widget::{
     Space, button, column, container, pick_list, row, scrollable, text, text_input,
 };
@@ -176,27 +177,39 @@ pub fn view_remote_config_modal(app: &Rustrest) -> Element<'_, Message> {
 
     let form = &app.remote.remote_profile_form;
     let add_form = column![
-        text_input("Name", &form.name)
-            .on_input(Message::RemoteProfileNameChanged)
-            .size(13)
-            .padding(6),
+        undo::input(
+            text_input("Name", &form.name)
+                .on_input(Message::RemoteProfileNameChanged)
+                .size(13)
+                .padding(6),
+            &form.name
+        ),
         row![
-            text_input("Host", &form.host)
-                .on_input(Message::RemoteProfileHostChanged)
-                .size(13)
-                .padding(6)
-                .width(Length::FillPortion(3)),
-            text_input("Port", &form.port)
-                .on_input(Message::RemoteProfilePortChanged)
-                .size(13)
-                .padding(6)
-                .width(Length::FillPortion(1)),
+            undo::input(
+                text_input("Host", &form.host)
+                    .on_input(Message::RemoteProfileHostChanged)
+                    .size(13)
+                    .padding(6)
+                    .width(Length::FillPortion(3)),
+                &form.host
+            ),
+            undo::input(
+                text_input("Port", &form.port)
+                    .on_input(Message::RemoteProfilePortChanged)
+                    .size(13)
+                    .padding(6)
+                    .width(Length::FillPortion(1)),
+                &form.port
+            ),
         ]
         .spacing(6),
-        text_input("Username", &form.username)
-            .on_input(Message::RemoteProfileUsernameChanged)
-            .size(13)
-            .padding(6),
+        undo::input(
+            text_input("Username", &form.username)
+                .on_input(Message::RemoteProfileUsernameChanged)
+                .size(13)
+                .padding(6),
+            &form.username
+        ),
         pick_list(RemoteAuthKind::ALL, Some(form.auth_kind), |kind| {
             Message::RemoteProfileAuthKindChanged(kind)
         })
@@ -205,12 +218,13 @@ pub fn view_remote_config_modal(app: &Rustrest) -> Element<'_, Message> {
     .spacing(6);
 
     let add_form = if matches!(form.auth_kind, RemoteAuthKind::PrivateKey) {
-        add_form.push(
+        add_form.push(undo::input(
             text_input("Private key path", &form.key_path)
                 .on_input(Message::RemoteProfileKeyPathChanged)
                 .size(13)
                 .padding(6),
-        )
+            &form.key_path,
+        ))
     } else {
         add_form
     };
@@ -267,12 +281,15 @@ fn render_explorer<'a>(
     spinner_tick: u64,
 ) -> Element<'a, Message> {
     let path_row = row![
-        text_input("Remote path (e.g. /home/you)", &explorer.path)
-            .on_input(move |txt| Message::RemoteExplorerPathChanged(profile_id, txt))
-            .on_submit(Message::RemoteExplorerGoPressed(profile_id))
-            .size(12)
-            .padding(4)
-            .width(Length::Fill),
+        undo::input(
+            text_input("Remote path (e.g. /home/you)", &explorer.path)
+                .on_input(move |txt| Message::RemoteExplorerPathChanged(profile_id, txt))
+                .on_submit(Message::RemoteExplorerGoPressed(profile_id))
+                .size(12)
+                .padding(4)
+                .width(Length::Fill),
+            &explorer.path
+        ),
         button(text("Go").size(11))
             .on_press(Message::RemoteExplorerGoPressed(profile_id))
             .padding([3, 8])
@@ -326,12 +343,15 @@ fn render_explorer<'a>(
         .push(scrollable(container(entries_col).width(Length::Fill)).height(Length::Fixed(160.0)));
 
     let new_collection_row = row![
-        text_input("New collection name", &explorer.new_collection_name)
-            .on_input(move |txt| Message::RemoteNewCollectionNameChanged(profile_id, txt))
-            .on_submit(Message::RemoteNewCollectionPressed(profile_id))
-            .size(12)
-            .padding(4)
-            .width(Length::Fill),
+        undo::input(
+            text_input("New collection name", &explorer.new_collection_name)
+                .on_input(move |txt| Message::RemoteNewCollectionNameChanged(profile_id, txt))
+                .on_submit(Message::RemoteNewCollectionPressed(profile_id))
+                .size(12)
+                .padding(4)
+                .width(Length::Fill),
+            &explorer.new_collection_name
+        ),
         button(text("New Collection").size(11))
             .on_press(Message::RemoteNewCollectionPressed(profile_id))
             .padding([3, 8])

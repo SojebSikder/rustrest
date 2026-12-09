@@ -11,6 +11,7 @@ use crate::ui::tokens::{
     SPACE_LG, SPACE_MD, SPACE_SM, SPACE_XL, TEXT_BASE, TEXT_BODY, danger_button, editor_surface,
     primary_button, secondary_button, semibold, subtab_style,
 };
+use crate::ui::undo;
 use crate::ui::var_assist::var_input;
 use iced::widget::{Space, button, column, container, pick_list, radio, row, text, text_input};
 use iced::{Alignment, Element, Font, Length};
@@ -68,10 +69,15 @@ where
 
     if let HttpMethod::Custom(custom_val) = &tab.method {
         let custom_method_input = with_context_menu(
-            text_input("PURGE", custom_val)
-                .on_input(move |text| wrap_msg(TabMessage::MethodChanged(HttpMethod::Custom(text))))
-                .width(Length::Fixed(100.0))
-                .padding([8, 12]),
+            undo::input(
+                text_input("PURGE", custom_val)
+                    .on_input(move |text| {
+                        wrap_msg(TabMessage::MethodChanged(HttpMethod::Custom(text)))
+                    })
+                    .width(Length::Fixed(100.0))
+                    .padding([8, 12]),
+                custom_val,
+            ),
             wrap_msg(TabMessage::ShowFieldContextMenu(
                 TabFieldTarget::CustomMethod,
                 custom_val.clone(),

@@ -3,6 +3,7 @@ use super::types::KeyValuePair;
 use crate::message::MultilineFieldKind;
 use crate::ui::multiline_input::multiline_input;
 use crate::ui::resize_handle::{DividerOrientation, resize_handle};
+use crate::ui::undo;
 use iced::widget::{button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 use rustrest_graphql::{OperationKind, Schema, SelectionNode};
@@ -147,10 +148,13 @@ pub fn view<'a>(
         .on_press_maybe((!state.schema_loading).then(|| wrap(GraphQlTabMessage::FetchSchema)))
         .padding([6, 12])
         .style(button::secondary),
-        text_input("Operation name (optional)", &state.operation_name)
-            .on_input(move |v| wrap(GraphQlTabMessage::OperationNameChanged(v)))
-            .padding(8)
-            .width(Length::Fixed(220.0)),
+        undo::input(
+            text_input("Operation name (optional)", &state.operation_name)
+                .on_input(move |v| wrap(GraphQlTabMessage::OperationNameChanged(v)))
+                .padding(8)
+                .width(Length::Fixed(220.0)),
+            &state.operation_name
+        ),
     ]
     .spacing(10)
     .align_y(Alignment::Center);

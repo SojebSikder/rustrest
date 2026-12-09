@@ -6,6 +6,7 @@ use crate::message::Message;
 use crate::plugin_gallery::GalleryEntry;
 use crate::ui::modal::{danger_text_color, muted_text_color};
 use crate::ui::spinner::spinner_with_label;
+use crate::ui::undo;
 use iced::widget::{button, checkbox, column, container, row, scrollable, text, text_input};
 use iced::{Alignment, Element, Length, Theme};
 use rustrest_command_palette::{Command, filter};
@@ -13,11 +14,13 @@ use rustrest_plugin_host::Capability;
 
 /// reusable search box
 fn search_bar<'a>(value: &'a str, placeholder: &'static str) -> Element<'a, Message> {
-    text_input(placeholder, value)
-        .on_input(Message::PluginManagerSearchChanged)
-        .padding(8)
-        .size(13)
-        .into()
+    undo::input(
+        text_input(placeholder, value)
+            .on_input(Message::PluginManagerSearchChanged)
+            .padding(8)
+            .size(13),
+        value,
+    )
 }
 
 fn search_matches<T>(

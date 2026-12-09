@@ -47,6 +47,7 @@ pub fn view_curl_import_modal(state: &CurlImportModalState) -> Element<'_, Messa
         .size(13)
         .padding(12)
         .height(Length::Fixed(260.0));
+    let editor = crate::ui::undo::editor(editor, &state.command);
 
     let mut body = column![title, editor].spacing(16).padding(24);
     if let Some(error) = &state.error {

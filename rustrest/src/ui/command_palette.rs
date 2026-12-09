@@ -5,6 +5,7 @@ use crate::ui::tokens::{
     RADIUS_MD, SPACE_MD, SPACE_XL, TEXT_BASE, TEXT_BODY, TEXT_SMALL, TEXT_SUBTITLE, input_style,
     semibold,
 };
+use crate::ui::undo;
 use iced::widget::{Id, button, column, container, scrollable, text, text_input};
 use iced::{Alignment, Element, Length};
 use rustrest_command_palette::{Command, PaletteState, filter};
@@ -183,13 +184,16 @@ pub fn matches_for(app: &Rustrest, state: &PaletteState) -> Vec<Command<AppComma
 pub fn view<'a>(app: &'a Rustrest, state: &'a PaletteState) -> Element<'a, Message> {
     let matches = matches_for(app, state);
 
-    let input = text_input("Type a command...", &state.query)
-        .id(input_id())
-        .on_input(Message::CommandPaletteQueryChanged)
-        .on_submit(Message::CommandPaletteConfirm)
-        .padding(SPACE_MD)
-        .size(TEXT_SUBTITLE)
-        .style(input_style);
+    let input = undo::input(
+        text_input("Type a command...", &state.query)
+            .id(input_id())
+            .on_input(Message::CommandPaletteQueryChanged)
+            .on_submit(Message::CommandPaletteConfirm)
+            .padding(SPACE_MD)
+            .size(TEXT_SUBTITLE)
+            .style(input_style),
+        &state.query,
+    );
 
     let mut list = column![].spacing(2);
     if matches.is_empty() {

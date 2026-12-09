@@ -274,7 +274,8 @@ impl<'a, Message: Clone + 'a> From<VarInput<'a, Message>> for Element<'a, Messag
         let forward = on_input.clone();
         widget = widget.on_input(move |s| forward(s));
 
-        Element::new(VarAssist {
+        let value = input.value.clone();
+        let assist = Element::new(VarAssist {
             content: widget.into(),
             lines: vec![input.value],
             target: Target::Input {
@@ -285,7 +286,12 @@ impl<'a, Message: Clone + 'a> From<VarInput<'a, Message>> for Element<'a, Messag
             text: None,
             scope: scope(),
             path_vars: input.path_vars,
-        })
+        });
+        if input.secure {
+            assist
+        } else {
+            crate::ui::undo::input(assist, value)
+        }
     }
 }
 

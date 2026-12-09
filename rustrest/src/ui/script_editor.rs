@@ -393,6 +393,7 @@ where
                 .padding(PADDING),
             on_right_click.clone(),
         );
+        let editor = crate::ui::undo::editor(editor, &script.content);
 
         // always a stack, so the editor keeps its state (focus) when the popup opens
         let mut layers = Stack::new().push(editor);

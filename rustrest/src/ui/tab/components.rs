@@ -7,6 +7,7 @@ use crate::ui::tokens::{
     SPACE_MD, SPACE_SM, TEXT_BASE, TEXT_BODY, TEXT_SMALL, icon_button, input_style,
     secondary_button,
 };
+use crate::ui::undo;
 use crate::ui::var_assist::var_input;
 use iced::widget::{
     button, checkbox, column, pick_list, row, scrollable, space, text, text_editor, text_input,
@@ -335,7 +336,7 @@ where
                 }
                 _ => "Auto".to_string(),
             };
-            row_element = row_element.push(
+            row_element = row_element.push(undo::input(
                 text_input(&placeholder, &item.content_type)
                     .on_input(move |content_type| {
                         on_change(
@@ -348,7 +349,8 @@ where
                     })
                     .padding([6, 8])
                     .width(Length::Fixed(170.0)),
-            );
+                &item.content_type,
+            ));
         }
 
         row_element = row_element.push(

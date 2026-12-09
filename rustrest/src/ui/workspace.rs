@@ -7,6 +7,7 @@ use crate::ui::tokens::{
     RADIUS_MD, SPACE_SM, SPACE_XL, TEXT_BASE, TEXT_TITLE, primary_button, secondary_button,
     semibold, success_button,
 };
+use crate::ui::undo;
 use crate::ui::unsaved::{tab_is_unsaved, unsaved_dot};
 use iced::widget::{
     Id, Space, button, column, container, mouse_area, row, scrollable, text, text_input,
@@ -91,12 +92,15 @@ pub fn render_workbench(app: &Rustrest) -> Element<'_, Message> {
 
         let tab_content: Element<Message> = if tab_state.is_editing_name {
             mouse_area(with_context_menu(
-                text_input("", &tab.name)
-                    .on_input(move |txt| Message::TabNameChanged(idx, txt))
-                    .on_submit(Message::TabNameSave(idx))
-                    .size(TEXT_BASE)
-                    .style(crate::ui::tokens::input_style)
-                    .width(Length::Fixed(100.0)),
+                undo::input(
+                    text_input("", &tab.name)
+                        .on_input(move |txt| Message::TabNameChanged(idx, txt))
+                        .on_submit(Message::TabNameSave(idx))
+                        .size(TEXT_BASE)
+                        .style(crate::ui::tokens::input_style)
+                        .width(Length::Fixed(100.0)),
+                    &tab.name,
+                ),
                 Message::ShowTextFieldContextMenu(FieldTarget::TabName(idx), tab.name.clone()),
             ))
             .on_enter(Message::TabRenameInputHover(true))
@@ -282,6 +286,7 @@ pub fn render_workbench(app: &Rustrest) -> Element<'_, Message> {
                 .padding(8)
                 .height(Length::Fill)
                 .on_action(move |action| Message::RemoteFileContentChanged(tab_id, action));
+            let editor = undo::editor(editor, contents);
 
             column![header, editor]
                 .spacing(8)

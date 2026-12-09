@@ -3,6 +3,7 @@ use super::protocol_common::{
 };
 use super::types::KeyValuePair;
 use crate::ui::resize_handle::{DividerOrientation, resize_handle};
+use crate::ui::undo;
 use iced::widget::{button, column, container, row, text, text_input};
 use iced::{Alignment, Element, Length};
 
@@ -88,11 +89,14 @@ pub fn view(
     .spacing(6);
 
     let compose_row = row![
-        text_input("Message to send", &state.compose)
-            .on_input(move |v| wrap(WsTabMessage::ComposeChanged(v)))
-            .on_submit(wrap(WsTabMessage::SendMessage))
-            .padding(10)
-            .width(Length::Fill),
+        undo::input(
+            text_input("Message to send", &state.compose)
+                .on_input(move |v| wrap(WsTabMessage::ComposeChanged(v)))
+                .on_submit(wrap(WsTabMessage::SendMessage))
+                .padding(10)
+                .width(Length::Fill),
+            &state.compose
+        ),
         button("Send")
             .on_press_maybe(state.connected.then(|| wrap(WsTabMessage::SendMessage)))
             .padding([8, 16])

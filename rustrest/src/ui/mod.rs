@@ -40,6 +40,7 @@ pub mod titlebar;
 pub mod toast;
 pub mod tokens;
 pub mod tooltip;
+pub mod undo;
 pub mod unsaved;
 pub mod var_assist;
 pub mod workspace;

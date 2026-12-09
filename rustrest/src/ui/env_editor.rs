@@ -4,6 +4,7 @@ use crate::ui::context_menu::{FieldTarget, with_context_menu};
 use crate::ui::modal::{card, muted_text_color};
 use crate::ui::multiline_input::multiline_input;
 use crate::ui::tooltip::with_tooltip;
+use crate::ui::undo;
 use iced::widget::{
     Space, button, checkbox, column, container, row, scrollable, text, text_input, tooltip,
 };
@@ -16,12 +17,15 @@ pub fn render_env_editor(app: &Rustrest) -> Option<Element<'_, Message>> {
     // header with editable name, rename toggle, and close button
     let name_display: Element<Message> = if app.env.editing_env_name {
         with_context_menu(
-            text_input("Environment name...", &env.name)
-                .on_input(move |name| Message::EnvNameChanged(env_idx, name))
-                .on_submit(Message::SaveEnvNamePressed(env_idx))
-                .padding([6, 10])
-                .size(15)
-                .width(Length::Fill),
+            undo::input(
+                text_input("Environment name...", &env.name)
+                    .on_input(move |name| Message::EnvNameChanged(env_idx, name))
+                    .on_submit(Message::SaveEnvNamePressed(env_idx))
+                    .padding([6, 10])
+                    .size(15)
+                    .width(Length::Fill),
+                &env.name,
+            ),
             Message::ShowTextFieldContextMenu(FieldTarget::EnvName(env_idx), env.name.clone()),
         )
     } else {
@@ -159,14 +163,17 @@ pub fn render_env_editor(app: &Rustrest) -> Option<Element<'_, Message>> {
         .align_x(Alignment::Center);
 
         let key_input = container(with_context_menu(
-            text_input("Key...", &var.key)
-                .on_input(move |key| Message::EnvVariableKeyChanged {
-                    env_idx,
-                    var_idx,
-                    key,
-                })
-                .padding([6, 8])
-                .width(Length::Fill),
+            undo::input(
+                text_input("Key...", &var.key)
+                    .on_input(move |key| Message::EnvVariableKeyChanged {
+                        env_idx,
+                        var_idx,
+                        key,
+                    })
+                    .padding([6, 8])
+                    .width(Length::Fill),
+                &var.key,
+            ),
             Message::ShowTextFieldContextMenu(
                 FieldTarget::EnvVarKey { env_idx, var_idx },
                 var.key.clone(),
