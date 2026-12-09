@@ -125,6 +125,8 @@ pub enum TabMessage {
     ResponseBodyEditorAction(iced::widget::text_editor::Action),
     /// response body scrollable moved. remembered per tab.
     ResponseBodyScrolled(iced::widget::operation::AbsoluteOffset),
+    /// response body's vertical scrollbar dragged or clicked to this offset (px)
+    ResponseBodyScrollTo(f32),
     /// collapse/expand the JSON region opening on this (full-text) line
     ToggleResponseFold(usize),
     ExpandAllResponseFolds,
@@ -228,6 +230,7 @@ impl TabMessage {
             | TabMessage::ResponseSubTabSelected(_)
             | TabMessage::ResponseBodyEditorAction(_)
             | TabMessage::ResponseBodyScrolled(_)
+            | TabMessage::ResponseBodyScrollTo(_)
             | TabMessage::ToggleResponseFold(_)
             | TabMessage::ExpandAllResponseFolds
             | TabMessage::CollapseAllResponseFolds

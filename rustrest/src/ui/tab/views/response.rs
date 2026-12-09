@@ -617,11 +617,18 @@ where
 
                     let response_editor = responsive(move |size| {
                         let gutter_width = if foldable { FOLD_GUTTER_WIDTH } else { 0.0 };
+                        let lines = tab.response_body_editor.line_count();
                         // the editor fills the viewport and scrolls itself, so
                         // iced only lays out (and highlights) the lines in view
                         let scroll = &tab.response_editor_scroll;
                         scroll.set_editor_height(size.height);
-                        let offset = scroll.offset(tab.response_body_editor.line_count());
+                        let offset = scroll.offset(lines);
+                        let max_offset = scroll.max_offset(lines);
+                        let bar_width = if max_offset > 0.0 {
+                            crate::ui::tab::response_vscrollbar::WIDTH
+                        } else {
+                            0.0
+                        };
                         let editor = text_editor(&tab.response_body_editor)
                             .height(Length::Fill)
                             .font(crate::ui::tokens::CODE_TEXT.font)
@@ -631,7 +638,7 @@ where
                             ))
                             .padding(RESPONSE_BODY_PADDING)
                             .wrapping(Wrapping::None)
-                            .width(content_width.max(size.width - gutter_width))
+                            .width(content_width.max(size.width - gutter_width - bar_width))
                             .on_action(move |act| {
                                 wrap_msg(TabMessage::ResponseBodyEditorAction(act))
                             });
@@ -668,13 +675,20 @@ where
                             })
                             .into();
 
+                        let mut body = row![].height(Length::Fill);
                         if foldable {
-                            row![fold_gutter(tab, size.height, offset, wrap_msg), editor]
-                                .height(Length::Fill)
-                                .into()
-                        } else {
-                            editor
+                            body = body.push(fold_gutter(tab, size.height, offset, wrap_msg));
                         }
+                        body = body.push(editor);
+                        if max_offset > 0.0 {
+                            body = body.push(crate::ui::tab::response_vscrollbar::vscrollbar(
+                                offset,
+                                max_offset,
+                                RESPONSE_BODY_LINE_HEIGHT,
+                                move |to| wrap_msg(TabMessage::ResponseBodyScrollTo(to)),
+                            ));
+                        }
+                        body.into()
                     });
 
                     let body_pane: Element<Message> = match tab.response_view {

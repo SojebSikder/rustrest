@@ -28,6 +28,16 @@ impl EditorScroll {
         self.offset.get()
     }
 
+    /// the furthest a text of `lines` lines can scroll, or 0 before the editor has been laid out
+    pub fn max_offset(&self, lines: usize) -> f32 {
+        let viewport = self.viewport.get();
+        if viewport > 0.0 {
+            (lines as f32 * LINE_HEIGHT - viewport).max(0.0)
+        } else {
+            0.0
+        }
+    }
+
     /// new content starts at the top
     pub fn reset(&self) {
         self.offset.set(0.0);
