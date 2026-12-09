@@ -22,6 +22,55 @@ use iced::widget::{column, container};
 use iced::{Element, Length};
 use tokio_util::sync::CancellationToken;
 
+/// the live response's image, built once when it arrives: a new handle
+/// per frame would make iced decode the image again every frame
+#[derive(Debug, Clone, Default)]
+pub enum ResponsePreview {
+    #[default]
+    None,
+    Image(iced::widget::image::Handle),
+    Svg(iced::widget::svg::Handle),
+}
+
+impl ResponsePreview {
+    fn for_response(resp: &HttpResponse) -> Self {
+        use crate::http_client::BodyKind;
+        match resp.body_kind {
+            BodyKind::Image => Self::Image(iced::widget::image::Handle::from_bytes(
+                resp.body_bytes.clone(),
+            )),
+            BodyKind::Svg => Self::Svg(iced::widget::svg::Handle::from_memory(
+                resp.body_bytes.to_vec(),
+            )),
+            BodyKind::Text | BodyKind::Binary => Self::None,
+        }
+    }
+
+    pub fn is_some(&self) -> bool {
+        !matches!(self, Self::None)
+    }
+}
+
+/// most bytes the Hex view dumps; each byte becomes ~4.4 chars of text
+const HEX_VIEW_MAX_BYTES: usize = 512 * 1024;
+
+/// the editor text for `resp` in `view`, and whether it's JSON (foldable).
+/// Binary bodies get no text in the text views: the pane shows a summary
+/// (or the image) instead of a screenful of mojibake.
+fn response_view_text(resp: &HttpResponse, view: ResponseView) -> (String, bool) {
+    let binary = resp.body_kind.is_binary();
+    match view {
+        ResponseView::Json if !binary => (crate::utils::format_json_or_fallback(&resp.body), true),
+        ResponseView::Raw | ResponseView::Preview if !binary => (resp.body.clone(), false),
+        ResponseView::Json | ResponseView::Raw | ResponseView::Preview => (String::new(), false),
+        ResponseView::Hex => (
+            crate::http_client::hex_dump(&resp.body_bytes, HEX_VIEW_MAX_BYTES),
+            false,
+        ),
+        ResponseView::Base64 => (crate::http_client::base64_wrapped(&resp.body_bytes), false),
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Tab {
     pub id: usize,
@@ -37,6 +86,8 @@ pub struct Tab {
     pub graphql_query: text_editor::Content,
     pub graphql_variables: text_editor::Content,
     pub response_view: ResponseView,
+    /// the Pretty tab's last-used format, restored when Pretty is clicked
+    pub response_pretty_format: ResponseView,
     pub request_params: Vec<KeyValuePair>,
     pub request_params_values: Vec<text_editor::Content>,
     /// one row per `:name` segment in the URL's path, kept in URL order;
@@ -71,6 +122,8 @@ pub struct Tab {
     /// an empty editor content that the response pane keeps laid out, ready
     /// to take the next response body (see `replace_response_editor`)
     pub response_editor_spare: text_editor::Content,
+    /// decoded-on-demand image of the live response, for the Preview view
+    pub response_preview: ResponsePreview,
     /// saved response snapshots for this request, in the order they were saved.
     pub saved_responses: Vec<SavedResponse>,
     /// which response the response pane is currently displaying: the live
@@ -119,6 +172,37 @@ fn fill_content(content: &mut text_editor::Content, text: &str) {
 }
 
 impl Tab {
+    /// loads a freshly received response into the body pane: builds its preview,
+    /// moves off a text view a binary body can't use, and fills the editor
+    pub fn show_response(&mut self, resp: &HttpResponse) {
+        self.response_preview = ResponsePreview::for_response(resp);
+        let kind = resp.body_kind;
+        if kind.is_binary() && matches!(self.response_view, ResponseView::Json | ResponseView::Raw)
+        {
+            self.select_response_view(ResponseView::Preview);
+        } else if !kind.is_binary()
+            && !kind.has_image_preview()
+            && self.response_view == ResponseView::Preview
+        {
+            self.select_response_view(self.response_pretty_format);
+        }
+        self.refresh_response_body(resp);
+    }
+
+    /// switches the body view, remembering it if it's a Pretty format
+    pub fn select_response_view(&mut self, view: ResponseView) {
+        self.response_view = view;
+        if view.mode() == super::types::ResponseMode::Pretty {
+            self.response_pretty_format = view;
+        }
+    }
+
+    /// re-renders the body editor for the current `response_view`
+    pub fn refresh_response_body(&mut self, resp: &HttpResponse) {
+        let (text, json) = response_view_text(resp, self.response_view);
+        self.set_response_text(&text, json);
+    }
+
     /// replaces the response body text, resetting folds. `json` enables
     /// folding (the JSON view of a body that parsed as JSON).
     pub fn set_response_text(&mut self, text: &str, json: bool) {
@@ -215,6 +299,7 @@ impl Tab {
             graphql_query: text_editor::Content::with_text("query {\n  \n}"),
             graphql_variables: text_editor::Content::with_text("{}"),
             response_view: ResponseView::Json,
+            response_pretty_format: ResponseView::Json,
             request_params_values: contents_for(&request_params),
             request_params,
             path_variables: Vec::new(),
@@ -247,6 +332,7 @@ impl Tab {
             response_scroll: Default::default(),
             response_editor_scroll: Default::default(),
             response_editor_spare: text_editor::Content::new(),
+            response_preview: ResponsePreview::None,
             dirty: false,
             sse_active: false,
             sse_log: Vec::new(),
@@ -452,7 +538,7 @@ impl Tab {
             TabMessage::Auth(auth_msg) => self.request_auth.update(auth_msg),
             TabMessage::BodyTypeChanged(body_type) => self.body_type = body_type,
             TabMessage::RawTypeChanged(raw_type) => self.raw_type = raw_type,
-            TabMessage::ResponseViewChanged(view) => self.response_view = view,
+            TabMessage::ResponseViewChanged(view) => self.select_response_view(view),
             TabMessage::BodyChanged(action) => self.request_body.perform(action),
             TabMessage::BeautifyBody => {
                 if let Some(pretty) = crate::utils::beautify_json(&self.request_body.text()) {

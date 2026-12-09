@@ -1,3 +1,4 @@
+mod body;
 mod multipart;
 mod proxy;
 mod socks;
@@ -5,6 +6,7 @@ mod stream;
 mod timed_client;
 mod tls;
 
+pub use body::{BodyKind, base64_encode, base64_wrapped, classify_body, hex_dump};
 pub use multipart::guess_mime;
 pub use proxy::{ProxyConfig, ProxyProtocol, connect_tcp, set_proxy_config, uses_proxy};
 pub use stream::{StreamingResponse, open_stream};
@@ -67,7 +69,12 @@ impl PhaseTimings {
 #[derive(Debug, Clone)]
 pub struct HttpResponse {
     pub status: u16,
+    /// the body as text (lossy UTF-8 for binary payloads), as scripts and plugins see it
     pub body: String,
+    /// the body exactly as received, for the binary-aware views
+    pub body_bytes: Bytes,
+    /// what the body is, from its `Content-Type` and its bytes
+    pub body_kind: BodyKind,
     pub headers: HashMap<String, String>,
     pub elapsed: Duration,
     pub test_results: Vec<TestResult>,
@@ -289,10 +296,18 @@ fn shape_response(
 
     let response_size =
         estimate_response_size(outcome.status, &outcome.headers, outcome.body.len());
+    let body_kind = classify_body(
+        outcome
+            .headers
+            .get("content-type")
+            .and_then(|v| v.to_str().ok()),
+        &outcome.body,
+    );
     let body_text = String::from_utf8_lossy(&outcome.body).into_owned();
 
-    let finalized_body = if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&body_text)
-    {
+    let finalized_body = if body_kind.is_binary() {
+        body_text
+    } else if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(&body_text) {
         serde_json::to_string_pretty(&json_val).unwrap_or(body_text)
     } else {
         body_text
@@ -306,6 +321,8 @@ fn shape_response(
     HttpResponse {
         status: outcome.status,
         body: finalized_body,
+        body_bytes: outcome.body,
+        body_kind,
         headers,
         elapsed: timings.total(),
         test_results: Vec::new(),
