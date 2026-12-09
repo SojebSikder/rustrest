@@ -6,7 +6,9 @@ use crate::ui::script_editor::ScriptEditorEvent;
 use crate::ui::tab::messages::{TabMessage, ValueField};
 use crate::ui::tab::types::{FormDataRow, KeyValuePair};
 use iced::widget::text_editor::{Action, Edit};
-use iced::widget::{button, column, container, mouse_area, opaque, row, text, text_editor};
+use iced::widget::{
+    button, column, container, mouse_area, opaque, responsive, row, scrollable, text, text_editor,
+};
 use iced::{Element, Length};
 use std::sync::Arc;
 
@@ -222,20 +224,10 @@ pub fn render_context_menu_overlay<'a>(app: &Rustrest) -> Option<Element<'a, Mes
             format!("Delete {count} Items"),
             Message::ContextMenuAction(Box::new(Message::BatchDeleteSelectedPressed)),
         )];
-        let dropdown = render_dropdown(options);
-        let pos = app.overlays.context_menu_position;
-        return Some(
-            column![
-                container(text("")).height(Length::Fixed(pos.y)),
-                row![
-                    container(text("")).width(Length::Fixed(pos.x)),
-                    opaque(dropdown)
-                ]
-            ]
-            .width(Length::Fill)
-            .height(Length::Fill)
-            .into(),
-        );
+        return Some(position_dropdown(
+            app.overlays.context_menu_position,
+            options,
+        ));
     }
 
     let options: Vec<(&'a str, Message)> = match context_menu {
@@ -473,26 +465,64 @@ pub fn render_context_menu_overlay<'a>(app: &Rustrest) -> Option<Element<'a, Mes
         .map(|(label, message)| (label, Message::ContextMenuAction(Box::new(message))))
         .collect();
 
-    let dropdown = render_dropdown(options);
-    let pos = app.overlays.context_menu_position;
+    Some(position_dropdown(
+        app.overlays.context_menu_position,
+        options,
+    ))
+}
 
-    // spacer trick: pad down/right to the captured cursor position so the
-    // panel appears to float at the click site instead of shifting layout.
-    Some(
+const DROPDOWN_WIDTH: f32 = 210.0;
+const DROPDOWN_PANEL_PADDING: f32 = 6.0;
+// approximate rendered height of one option row (13px text + 6px vertical padding on each side + line spacing)
+// plus the 2px column spacing.
+const DROPDOWN_ITEM_HEIGHT: f32 = 31.0;
+const DROPDOWN_EDGE_MARGIN: f32 = 8.0;
+
+/// floats the dropdown at `pos`, clamped so it never spills outside the
+/// overlay bounds: it shifts left/up when near the right/bottom edge, and
+/// becomes scrollable when the options don't fit in the available height.
+fn position_dropdown<'a, S: Into<String> + Clone + 'a>(
+    pos: iced::Point,
+    options: Vec<(S, Message)>,
+) -> Element<'a, Message> {
+    responsive(move |size| {
+        let count = options.len() as f32;
+        let natural_height = count * DROPDOWN_ITEM_HEIGHT + DROPDOWN_PANEL_PADDING * 2.0;
+        let max_height = (size.height - DROPDOWN_EDGE_MARGIN * 2.0).max(DROPDOWN_ITEM_HEIGHT);
+        let height = natural_height.min(max_height);
+
+        // spacer trick: pad down/right to the captured cursor position so the
+        // panel appears to float at the click site instead of shifting layout.
+        let top = if pos.y + height + DROPDOWN_EDGE_MARGIN <= size.height {
+            pos.y
+        } else {
+            (size.height - height - DROPDOWN_EDGE_MARGIN).max(0.0)
+        };
+        let left = pos
+            .x
+            .min(size.width - DROPDOWN_WIDTH - DROPDOWN_EDGE_MARGIN)
+            .max(0.0);
+
+        let dropdown = render_dropdown(options.clone(), max_height);
+
         column![
-            container(text("")).height(Length::Fixed(pos.y)),
+            container(text("")).height(Length::Fixed(top)),
             row![
-                container(text("")).width(Length::Fixed(pos.x)),
+                container(text("")).width(Length::Fixed(left)),
                 opaque(dropdown)
             ]
         ]
         .width(Length::Fill)
         .height(Length::Fill)
-        .into(),
-    )
+        .into()
+    })
+    .into()
 }
 
-fn render_dropdown<'a, S: Into<String>>(options: Vec<(S, Message)>) -> Element<'a, Message> {
+fn render_dropdown<'a, S: Into<String>>(
+    options: Vec<(S, Message)>,
+    max_height: f32,
+) -> Element<'a, Message> {
     let mut menu = column![].spacing(2);
 
     for (label, message) in options {
@@ -505,9 +535,17 @@ fn render_dropdown<'a, S: Into<String>>(options: Vec<(S, Message)>) -> Element<'
         );
     }
 
+    let menu = scrollable(menu).direction(scrollable::Direction::Vertical(
+        scrollable::Scrollbar::new()
+            .width(4)
+            .scroller_width(4)
+            .spacing(2),
+    ));
+
     container(menu)
-        .padding(6)
-        .width(Length::Fixed(210.0))
+        .padding(DROPDOWN_PANEL_PADDING)
+        .width(Length::Fixed(DROPDOWN_WIDTH))
+        .max_height(max_height)
         .style(panel_style)
         .into()
 }
