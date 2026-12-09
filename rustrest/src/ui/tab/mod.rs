@@ -6,6 +6,7 @@ pub mod json_fold;
 pub mod messages;
 pub mod protocol_common;
 pub mod response_scroll;
+pub mod response_vscrollbar;
 mod state;
 pub mod streaming;
 pub mod types;

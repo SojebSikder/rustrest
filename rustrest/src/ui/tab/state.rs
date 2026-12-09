@@ -599,6 +599,18 @@ impl Tab {
                 }
             }
             TabMessage::ResponseBodyScrolled(offset) => self.response_scroll = offset,
+            TabMessage::ResponseBodyScrollTo(target) => {
+                // the editor only scrolls by whole lines
+                let total_lines = self.response_body_editor.line_count();
+                let current = self.response_editor_scroll.offset(total_lines);
+                let lines =
+                    ((target - current) / super::response_scroll::LINE_HEIGHT).round() as i32;
+                if lines != 0 {
+                    self.response_body_editor
+                        .perform(text_editor::Action::Scroll { lines });
+                    self.response_editor_scroll.scroll_lines(lines, total_lines);
+                }
+            }
             TabMessage::ToggleResponseFold(line) => {
                 self.apply_fold_change(|fold| fold.toggle(line));
             }
