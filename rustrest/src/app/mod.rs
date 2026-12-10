@@ -706,6 +706,7 @@ pub fn init() -> (Rustrest, Task<Message>) {
             proxy_port_input: persisted_settings.proxy.port.to_string(),
             proxy: persisted_settings.proxy.clone(),
             ssl_verification: persisted_settings.ssl_verification,
+            auto_update: persisted_settings.auto_update,
         },
         theme: theme::ThemeState::new(
             persisted_settings.theme.clone(),
@@ -2034,6 +2035,19 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
             overlays::update_install_progress(app, progress)
         }
         Message::UpdateInstallResult(result) => overlays::update_install_result(app, result),
+        Message::RestartApp => {
+            app.commit_active_workspace_snapshot();
+            crate::workspace::save(&app.build_workspace_manifest());
+            match crate::updater::spawn_restarted() {
+                // same hard-exit reasoning as `AppExit`
+                Ok(()) => std::process::exit(0),
+                Err(e) => crate::ui::toast::toast::show_sticky(
+                    &mut app.overlays.toast_manager,
+                    format!("Could not restart automatically ({e}). Please restart the app."),
+                    ToastStatus::Error,
+                ),
+            }
+        }
         // end self update
 
         // remote development (SSH) - inline "add host" form
@@ -2169,6 +2183,7 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
         Message::SslVerificationToggled(enabled) => {
             settings::ssl_verification_toggled(app, enabled)
         }
+        Message::AutoUpdateToggled(enabled) => settings::auto_update_toggled(app, enabled),
         Message::TogglePluginEnabled(plugin_id, enabled) => {
             plugins::toggle_enabled(app, plugin_id, enabled)
         }

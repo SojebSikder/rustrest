@@ -144,6 +144,7 @@ pub fn files_changed(app: &mut Rustrest, paths: Vec<PathBuf>) -> Task<Message> {
             app.settings.show_form_data_content_type = settings.show_form_data_content_type;
             super::settings::apply_proxy(app, settings.proxy);
             super::settings::apply_ssl_verification(app, settings.ssl_verification);
+            app.settings.auto_update = settings.auto_update;
         }
     }
 

@@ -20,6 +20,9 @@ pub struct PersistedSettings {
     /// off lets requests reach sites with self-signed/invalid certificates
     #[serde(default = "default_true")]
     pub ssl_verification: bool,
+    /// download and install new releases in the background, then restart
+    #[serde(default = "default_true")]
+    pub auto_update: bool,
 }
 
 fn default_true() -> bool {
@@ -35,6 +38,7 @@ impl Default for PersistedSettings {
             show_form_data_content_type: false,
             proxy: ProxyConfig::default(),
             ssl_verification: true,
+            auto_update: true,
         }
     }
 }

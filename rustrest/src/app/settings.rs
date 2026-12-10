@@ -20,6 +20,9 @@ pub struct SettingsState {
     pub proxy_port_input: String,
     /// whether HTTPS/WSS requests check the server certificate
     pub ssl_verification: bool,
+    /// whether new releases are downloaded, installed and restarted into
+    /// automatically (otherwise the user is only notified)
+    pub auto_update: bool,
 }
 
 pub(super) fn persist(app: &Rustrest) {
@@ -30,6 +33,7 @@ pub(super) fn persist(app: &Rustrest) {
         show_form_data_content_type: app.settings.show_form_data_content_type,
         proxy: app.settings.proxy.clone(),
         ssl_verification: app.settings.ssl_verification,
+        auto_update: app.settings.auto_update,
     });
 }
 
@@ -56,6 +60,12 @@ pub fn form_data_content_type_toggled(app: &mut Rustrest) -> Task<Message> {
 
 pub fn close_on_outside_click_toggled(app: &mut Rustrest, enabled: bool) -> Task<Message> {
     app.settings.close_on_outside_click = enabled;
+    persist(app);
+    Task::none()
+}
+
+pub fn auto_update_toggled(app: &mut Rustrest, enabled: bool) -> Task<Message> {
+    app.settings.auto_update = enabled;
     persist(app);
     Task::none()
 }
