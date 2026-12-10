@@ -716,6 +716,7 @@ pub fn init() -> (Rustrest, Task<Message>) {
             proxy: persisted_settings.proxy.clone(),
             ssl_verification: persisted_settings.ssl_verification,
             auto_update: persisted_settings.auto_update,
+            clearing_cache: false,
         },
         theme: theme::ThemeState::new(
             persisted_settings.theme.clone(),
@@ -2200,6 +2201,8 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
             settings::ssl_verification_toggled(app, enabled)
         }
         Message::AutoUpdateToggled(enabled) => settings::auto_update_toggled(app, enabled),
+        Message::ClearCachePressed => settings::clear_cache_pressed(app),
+        Message::CacheCleared(result) => settings::cache_cleared(app, result),
         Message::TogglePluginEnabled(plugin_id, enabled) => {
             plugins::toggle_enabled(app, plugin_id, enabled)
         }

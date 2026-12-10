@@ -4,6 +4,7 @@ use super::Rustrest;
 use crate::http_client::ProxyConfig;
 use crate::message::Message;
 use crate::ui::settings::{ProxyEdit, SettingsTab};
+use crate::ui::toast::toast::ToastStatus;
 use iced::Task;
 
 #[derive(Default)]
@@ -23,6 +24,8 @@ pub struct SettingsState {
     /// whether new releases are downloaded, installed and restarted into
     /// automatically (otherwise the user is only notified)
     pub auto_update: bool,
+    /// set while "Clear Cache" is deleting files in the background
+    pub clearing_cache: bool,
 }
 
 pub(super) fn persist(app: &Rustrest) {
@@ -68,6 +71,36 @@ pub fn auto_update_toggled(app: &mut Rustrest, enabled: bool) -> Task<Message> {
     app.settings.auto_update = enabled;
     persist(app);
     Task::none()
+}
+
+pub fn clear_cache_pressed(app: &mut Rustrest) -> Task<Message> {
+    if app.settings.clearing_cache {
+        return Task::none();
+    }
+    app.settings.clearing_cache = true;
+    Task::perform(
+        async {
+            tokio::task::spawn_blocking(crate::cache::clear)
+                .await
+                .unwrap_or_else(|e| Err(e.to_string()))
+        },
+        Message::CacheCleared,
+    )
+}
+
+pub fn cache_cleared(app: &mut Rustrest, result: Result<u64, String>) -> Task<Message> {
+    app.settings.clearing_cache = false;
+    // the plugin gallery index is cached in memory, refetch it on next browse
+    app.plugins.plugin_gallery_entries = None;
+    let (message, status) = match result {
+        Ok(0) => ("Cache is already empty".to_string(), ToastStatus::Success),
+        Ok(freed) => (
+            format!("Cleared {} of cache", crate::cache::format_size(freed)),
+            ToastStatus::Success,
+        ),
+        Err(e) => (format!("Failed to clear cache: {e}"), ToastStatus::Error),
+    };
+    Task::done(Message::ShowToast(message, status))
 }
 
 pub fn ssl_verification_toggled(app: &mut Rustrest, enabled: bool) -> Task<Message> {

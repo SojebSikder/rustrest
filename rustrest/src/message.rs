@@ -861,6 +861,10 @@ pub enum Message {
     ProxySettingChanged(crate::ui::settings::ProxyEdit),
     SslVerificationToggled(bool),
     AutoUpdateToggled(bool),
+    /// Settings > General > "Clear Cache"
+    ClearCachePressed,
+    /// bytes freed, or why nothing could be removed
+    CacheCleared(Result<u64, String>),
 
     // new tab protocol picker
     ShowNewTabMenu,
