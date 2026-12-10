@@ -532,6 +532,8 @@ pub enum Message {
     InstallUpdate,
     UpdateInstallProgress(crate::updater::UpdateProgress),
     UpdateInstallResult(Result<String, String>),
+    /// relaunch the (freshly updated) executable and exit this process
+    RestartApp,
 
     // remote development (SSH) - inline "add host" form
     RemoteProfileNameChanged(String),
@@ -850,6 +852,7 @@ pub enum Message {
     CloseOnOutsideClickToggled(bool),
     ProxySettingChanged(crate::ui::settings::ProxyEdit),
     SslVerificationToggled(bool),
+    AutoUpdateToggled(bool),
 
     // new tab protocol picker
     ShowNewTabMenu,

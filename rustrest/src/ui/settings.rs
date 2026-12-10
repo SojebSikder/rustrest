@@ -290,6 +290,14 @@ fn view_general_tab(app: &Rustrest) -> iced::Element<'_, Message> {
         checkbox(app.settings.close_on_outside_click)
             .label("Close windows by clicking outside")
             .on_toggle(Message::CloseOnOutsideClickToggled),
+        checkbox(app.settings.auto_update)
+            .label("Automatically download and install updates")
+            .on_toggle(Message::AutoUpdateToggled),
+        text("New versions are installed in the background and the app restarts itself to apply them. Turn off to only be notified.")
+            .size(11)
+            .style(|theme: &Theme| text::Style {
+                color: Some(muted_text_color(theme)),
+            }),
         text("Requests").size(12).style(|theme: &Theme| text::Style {
             color: Some(muted_text_color(theme)),
         }),

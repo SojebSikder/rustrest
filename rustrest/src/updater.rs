@@ -2,6 +2,7 @@ use std::fs;
 use std::io;
 use std::io::Write;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use self_update::cargo_crate_version;
 use self_update::{Extract, Move};
@@ -19,6 +20,26 @@ pub struct UpdateProgress {
 const REPO_OWNER: &str = "sojebsikder"; // github username
 const REPO_NAME: &str = "rustrest";
 const BIN_NAME: &str = "rustrest"; // name of the release asset binary
+
+/// path of the running executable, captured on first use - before an update
+/// moves the old binary aside. Asking the OS again afterwards can return the
+/// renamed/deleted old image instead of the freshly installed one.
+fn exe_path() -> Result<PathBuf, String> {
+    static EXE: OnceLock<Result<PathBuf, String>> = OnceLock::new();
+    EXE.get_or_init(|| std::env::current_exe().map_err(|e| e.to_string()))
+        .clone()
+}
+
+/// launches a new instance of the (updated) executable with the same
+/// arguments; the caller exits this process afterwards.
+pub fn spawn_restarted() -> Result<(), String> {
+    let exe = exe_path()?;
+    std::process::Command::new(&exe)
+        .args(std::env::args_os().skip(1))
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
 
 #[derive(Debug, Clone)]
 pub struct UpdateInfo {
@@ -190,7 +211,7 @@ pub(crate) fn find_file(dir: &Path, name: &str) -> Result<PathBuf, String> {
 pub async fn perform_update_with_progress(
     mut on_progress: impl FnMut(UpdateProgress) + Send + 'static,
 ) -> Result<String, String> {
-    let current_exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let current_exe = exe_path()?;
 
     let install_dir = current_exe
         .parent()

@@ -20,6 +20,9 @@ pub struct OverlaysState {
     pub available_update: Option<UpdateInfo>,
     pub update_toast_id: Option<usize>,
     pub download_toast_id: Option<usize>,
+    /// the running download was started by the auto-update setting, so a
+    /// successful install restarts the app instead of asking the user to
+    pub auto_installing: bool,
     pub response_timing_modal: Option<crate::ui::response_timing_modal::ResponseTimingModalState>,
     pub about_modal: Option<crate::ui::about_modal::AboutModalState>,
     pub codegen_modal: Option<crate::ui::codegen_modal::CodegenModalState>,
@@ -376,6 +379,14 @@ pub fn silent_update_check_result(
     result: Result<Option<UpdateInfo>, String>,
 ) -> Task<Message> {
     match result {
+        Ok(Some(info)) if app.settings.auto_update => {
+            app.overlays.available_update = Some(info);
+            let task = install_update(app);
+            if app.overlays.download_toast_id.is_some() {
+                app.overlays.auto_installing = true;
+            }
+            task
+        }
         Ok(Some(info)) => super::update(app, Message::UpdateCheckResult(Ok(Some(info)))),
         _ => Task::none(),
     }
@@ -426,6 +437,8 @@ pub fn toast_action_pressed(app: &mut Rustrest, id: usize) -> Task<Message> {
 
 /// status bar id for the persistent "update available" button
 const UPDATE_STATUS_ID: &str = "update-available";
+/// status bar id for the spinner shown while an update downloads/installs
+const UPDATE_DOWNLOAD_STATUS_ID: &str = "update-download";
 
 fn show_update_status_item(app: &mut Rustrest, info: &UpdateInfo) {
     app.status_bar.set_with_action(
@@ -453,6 +466,8 @@ pub fn install_update(app: &mut Rustrest) -> Task<Message> {
     app.overlays
         .toast_manager
         .set_download_progress(id, "Downloading update… 0%", 0.0);
+    app.status_bar
+        .set(UPDATE_DOWNLOAD_STATUS_ID, "Downloading update… 0%", true);
 
     let download = iced::task::sipper::<updater::UpdateProgress, _>(move |mut sender| async move {
         let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
@@ -494,6 +509,8 @@ pub fn update_install_progress(
     } else {
         "Downloading update…".to_string()
     };
+    app.status_bar
+        .set(UPDATE_DOWNLOAD_STATUS_ID, message.clone(), true);
     app.overlays
         .toast_manager
         .set_download_progress(id, message, fraction);
@@ -504,7 +521,22 @@ pub fn update_install_result(app: &mut Rustrest, result: Result<String, String>)
     if let Some(id) = app.overlays.download_toast_id.take() {
         app.overlays.toast_manager.dismiss(id);
     }
+    app.status_bar.clear(UPDATE_DOWNLOAD_STATUS_ID);
+    let auto = std::mem::take(&mut app.overlays.auto_installing);
     match result {
+        Ok(version) if auto => {
+            let toast = crate::ui::toast::toast::show_sticky(
+                &mut app.overlays.toast_manager,
+                format!("Updated to v{version}. Restarting…"),
+                ToastStatus::Success,
+            );
+            // a short beat so the toast is seen before the window goes away
+            let restart = Task::perform(
+                tokio::time::sleep(std::time::Duration::from_secs(2)),
+                |_| Message::RestartApp,
+            );
+            Task::batch([toast, restart])
+        }
         Ok(version) => crate::ui::toast::toast::show_sticky(
             &mut app.overlays.toast_manager,
             format!("Updated to v{version}. Please restart the app."),
