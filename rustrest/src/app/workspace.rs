@@ -101,6 +101,7 @@ pub fn create_pressed(app: &mut Rustrest) -> Task<Message> {
             active_tab_index: 0,
             next_tab_id: 0,
             next_request_id: 0,
+            unsaved_requests: Vec::new(),
         },
     };
     app.workspace.workspaces.push(new_ws.clone());

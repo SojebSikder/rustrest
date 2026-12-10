@@ -32,7 +32,7 @@ use crate::collection_adapter::{
     create_tab_from_request, examples_to_saved_responses, saved_responses_to_examples,
 };
 use crate::message::{Message, SidebarDragItem, SidebarItemKey};
-use crate::session::{SavedSession, SavedTabEntry};
+use crate::session::{RequestLocation, SavedSession, SavedTabEntry, UnsavedRequest};
 use crate::ui::confirm_dialog::ConfirmDialogState;
 use crate::ui::settings::SettingsTab;
 use crate::ui::tab::Tab;
@@ -191,39 +191,92 @@ impl Rustrest {
             })
     }
 
-    pub fn build_session_snapshot(&self) -> SavedSession {
-        let tabs = self
-            .tabs
+    /// index of collection `col_id` within the `collection_sources` that
+    /// `snapshot_active_workspace` writes (collections with no save
+    /// location are skipped there, so they're skipped here too).
+    fn persisted_collection_index(&self, col_id: usize) -> Option<usize> {
+        self.collections
             .iter()
-            .filter_map(|t| match &t.content {
-                WorkspaceContent::HttpRequest => {
-                    let req_id = t.tab.request_id.unwrap_or(0);
-                    let node = t.tab.to_postman_request_node(req_id, &t.tab.name);
-                    Some(SavedTabEntry::HttpRequest {
-                        request_id: t.tab.request_id,
-                        collection_id: t.tab.collection_id,
+            .filter(|c| c.storage_dir.is_some() || c.file_path.is_some() || c.remote_dir.is_some())
+            .position(|c| c.id == col_id)
+    }
+
+    pub fn build_session_snapshot(&self) -> SavedSession {
+        let tabs =
+            self.tabs
+                .iter()
+                .filter_map(|t| match &t.content {
+                    WorkspaceContent::HttpRequest
+                    | WorkspaceContent::WebSocket(_)
+                    | WorkspaceContent::GraphQl(_)
+                    | WorkspaceContent::Grpc(_) => {
+                        let req_id = t.tab.request_id.unwrap_or(0);
+                        let mut node = t.tab.to_postman_request_node(req_id, &t.tab.name);
+                        // WebSocket/GraphQL/gRPC tabs keep their live state
+                        // outside `tab`; capture it the same way saving one
+                        // into a collection does, so it reopens as that kind.
+                        crate::collection_adapter::update_protocol_node_from_content(
+                            &mut node,
+                            &t.tab.name,
+                            &t.content,
+                        );
+                        let location = t.tab.request_id.zip(t.tab.collection_id).and_then(
+                            |(req_id, col_id)| {
+                                let collection_index = self.persisted_collection_index(col_id)?;
+                                let col = self.collections.iter().find(|c| c.id == col_id)?;
+                                let (item_path, name) =
+                                    rustrest_core::session::locate_request(&col.item, req_id)?;
+                                Some(RequestLocation {
+                                    collection_index,
+                                    item_path,
+                                    name,
+                                })
+                            },
+                        );
+                        Some(SavedTabEntry::HttpRequest {
+                            request_id: t.tab.request_id,
+                            collection_id: t.tab.collection_id,
+                            node,
+                            location,
+                        })
+                    }
+                    WorkspaceContent::CollectionRoot { collection_id, .. } => {
+                        Some(SavedTabEntry::CollectionRoot {
+                            collection_id: *collection_id,
+                        })
+                    }
+                    // shell sessions can't be serialized; terminal tabs simply
+                    // don't come back after a restart.
+                    WorkspaceContent::Terminal { .. } => None,
+                    // remote file tabs are tied to a live RemoteSession, which
+                    // also doesn't survive a restart.
+                    WorkspaceContent::RemoteFile { .. } => None,
+                    // plugin panels are re-derived from the plugin on demand;
+                    // nothing to persist.
+                    WorkspaceContent::Plugin { .. } => None,
+                    WorkspaceContent::PluginManager | WorkspaceContent::ReleaseNotes(_) => None,
+                    WorkspaceContent::Folder(_) => None,
+                })
+                .collect();
+
+        // requests added to a collection but not yet written to disk only
+        // exist in memory; keep them so reloading the collection on the next
+        // start doesn't drop them. remote collections are skipped: they load
+        // as empty placeholders that get replaced wholesale on connect.
+        let unsaved_requests = self
+            .collections
+            .iter()
+            .filter(|c| c.remote_dir.is_none())
+            .filter_map(|c| Some((self.persisted_collection_index(c.id)?, c)))
+            .flat_map(|(collection_index, c)| {
+                rustrest_core::session::collect_unsaved_requests(&c.item)
+                    .into_iter()
+                    .map(move |(folder_path, index, node)| UnsavedRequest {
+                        collection_index,
+                        folder_path,
+                        index,
                         node,
                     })
-                }
-                WorkspaceContent::CollectionRoot { collection_id, .. } => {
-                    Some(SavedTabEntry::CollectionRoot {
-                        collection_id: *collection_id,
-                    })
-                }
-                // shell sessions can't be serialized; terminal tabs simply
-                // don't come back after a restart.
-                WorkspaceContent::Terminal { .. } => None,
-                // remote file tabs are tied to a live RemoteSession, which
-                // also doesn't survive a restart.
-                WorkspaceContent::RemoteFile { .. } => None,
-                // plugin panels are re-derived from the plugin on demand;
-                // nothing to persist.
-                WorkspaceContent::Plugin { .. } => None,
-                WorkspaceContent::PluginManager | WorkspaceContent::ReleaseNotes(_) => None,
-                WorkspaceContent::Folder(_) => None,
-                WorkspaceContent::WebSocket(_)
-                | WorkspaceContent::GraphQl(_)
-                | WorkspaceContent::Grpc(_) => None,
             })
             .collect();
 
@@ -232,6 +285,7 @@ impl Rustrest {
             active_tab_index: self.active_tab_index,
             next_tab_id: self.next_tab_id,
             next_request_id: self.next_request_id,
+            unsaved_requests,
         }
     }
 
@@ -339,16 +393,43 @@ impl Rustrest {
 
         self.file_watch.clear();
         let mut errors = Vec::new();
-        for result in loaded {
+        // collection id assigned to each entry of `collection_sources` (by position),
+        // `None` where loading it failed.
+        let mut source_ids = Vec::with_capacity(loaded.len());
+        for (source_index, result) in loaded.into_iter().enumerate() {
             match result {
                 Ok(mut collection) => {
                     collection.id = self.next_tab_id;
                     self.next_tab_id += 1;
                     collection.assign_request_ids(&mut self.next_request_id);
+                    // the baseline is the on-disk state, so record it before
+                    // putting back any unsaved requests.
                     file_watch::record_baseline(self, collection.id, &collection);
+                    if collection.remote_dir.is_none() {
+                        for unsaved in ws
+                            .session
+                            .unsaved_requests
+                            .iter()
+                            .filter(|u| u.collection_index == source_index)
+                        {
+                            let mut node = unsaved.node.clone();
+                            node.id = self.next_request_id;
+                            self.next_request_id += 1;
+                            rustrest_core::session::restore_unsaved_request(
+                                &mut collection.item,
+                                &unsaved.folder_path,
+                                unsaved.index,
+                                node,
+                            );
+                        }
+                    }
+                    source_ids.push(Some(collection.id));
                     self.collections.push(collection);
                 }
-                Err(err) => errors.push(err),
+                Err(err) => {
+                    source_ids.push(None);
+                    errors.push(err);
+                }
             }
         }
 
@@ -360,7 +441,7 @@ impl Rustrest {
         self.sidebar.collapsed_folders = ws.collapsed_folders.clone();
         self.sidebar.collapsed_saved_responses = ws.collapsed_saved_responses.clone();
 
-        restore_session_into_app(self, &ws.session);
+        restore_session_into_app(self, &ws.session, &source_ids);
 
         errors
     }
@@ -711,7 +792,9 @@ pub fn init() -> (Rustrest, Task<Message>) {
                 Message::StartupWorkspaceLoaded,
             )
         }
-        Some(_) => Task::none(),
+        // nothing slow to load, but the workspace's saved tabs,
+        // environments, etc. still have to be applied.
+        Some(_) => Task::done(Message::StartupWorkspaceLoaded(Vec::new())),
         None => Task::none(),
     };
 
@@ -774,6 +857,7 @@ fn default_workspace(id: usize, legacy_session: Option<SavedSession>) -> SavedWo
             active_tab_index: 0,
             next_tab_id: 0,
             next_request_id: 0,
+            unsaved_requests: Vec::new(),
         }),
     }
 }
@@ -827,20 +911,54 @@ fn placeholder_remote_collection(profile_id: usize, root: String) -> PostmanColl
     }
 }
 
-/// restores tabs from a saved session into `app`
-fn restore_session_into_app(app: &mut Rustrest, saved: &SavedSession) {
+/// restores tabs from a saved session into `app`. `source_ids` maps each
+/// index of the workspace's `collection_sources` to the id its collection
+/// was loaded under (`None` if it failed to load).
+fn restore_session_into_app(
+    app: &mut Rustrest,
+    saved: &SavedSession,
+    source_ids: &[Option<usize>],
+) {
     for entry in &saved.tabs {
         match entry {
             SavedTabEntry::HttpRequest {
                 collection_id,
                 request_id,
                 node,
+                location,
             } => {
-                let mut tab = create_tab_from_request(app.next_tab_id, node, *collection_id);
-                tab.request_id = *request_id;
+                // ids are reassigned on every load, so re-link the tab
+                // through its saved location. If that request can't be
+                // found any more, keep the tab as a standalone one rather
+                // than risk pointing it at an unrelated request.
+                let (collection_id, request_id) = match location {
+                    Some(loc) => source_ids
+                        .get(loc.collection_index)
+                        .copied()
+                        .flatten()
+                        .and_then(|col_id| {
+                            let col = app.collections.iter().find(|c| c.id == col_id)?;
+                            if col.remote_dir.is_some() {
+                                // tree isn't loaded until connected; keep
+                                // the collection link only.
+                                return Some((Some(col_id), *request_id));
+                            }
+                            let req_id = rustrest_core::session::resolve_request(
+                                &col.item,
+                                &loc.item_path,
+                                &loc.name,
+                            )?;
+                            Some((Some(col_id), Some(req_id)))
+                        })
+                        .unwrap_or((None, None)),
+                    // written by an older version: best effort, as before
+                    None => (*collection_id, *request_id),
+                };
+                let mut tab = create_tab_from_request(app.next_tab_id, node, collection_id);
+                tab.request_id = request_id;
                 app.tabs.push(TabState {
                     tab,
-                    content: WorkspaceContent::HttpRequest,
+                    content: crate::collection_adapter::workspace_content_for_request(node),
                     is_editing_name: false,
                 });
                 app.next_tab_id += 1;
