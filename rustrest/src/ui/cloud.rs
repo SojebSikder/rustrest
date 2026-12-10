@@ -46,25 +46,123 @@ impl std::fmt::Display for TeamChoice {
     }
 }
 
+/// a server as a pick-list entry; an empty url is the "Add server..." entry
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct ServerChoice {
+    url: String,
+    label: String,
+}
+
+impl std::fmt::Display for ServerChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.label)
+    }
+}
+
+/// dropdown of known servers; picking one switches to it, picking
+/// "Add server..." opens the form for a new one
+fn server_picker<'a>(app: &'a Rustrest, selected: &str) -> Element<'a, Message> {
+    let active = app.cloud.server_url();
+    let mut choices: Vec<ServerChoice> = app
+        .cloud
+        .servers
+        .iter()
+        .map(|s| {
+            let is_active = active
+                .as_deref()
+                .is_some_and(|a| crate::app::cloud::same_server(a, &s.url));
+            let label = match s.account_email() {
+                Some(email) if !is_active => format!("{} \u{00b7} {email}", s.label()),
+                _ => s.label(),
+            };
+            ServerChoice {
+                url: s.url.clone(),
+                label,
+            }
+        })
+        .collect();
+    let current = choices
+        .iter()
+        .find(|c| crate::app::cloud::same_server(&c.url, selected))
+        .cloned();
+    choices.push(ServerChoice {
+        url: String::new(),
+        label: "Add server...".to_string(),
+    });
+    pick_list(choices, current, |choice: ServerChoice| {
+        if choice.url.is_empty() {
+            Message::CloudAddServerToggled(true)
+        } else {
+            Message::CloudServerPicked(choice.url)
+        }
+    })
+    .placeholder("Pick a server")
+    .text_size(12)
+    .padding([5, 10])
+    .width(Length::Fill)
+    .into()
+}
+
+/// form for a server that isn't in the list yet
+fn add_server_form<'a>(modal: &'a CloudModal) -> Element<'a, Message> {
+    let input = |placeholder: &'a str, value: &'a str| {
+        text_input(placeholder, value).size(13).padding([7, 10])
+    };
+    panel(
+        column![
+            text("Add a server").size(13).font(semibold()),
+            undo::input(
+                input("https://cloud.example.com", &modal.new_server_url)
+                    .on_input(Message::CloudNewServerUrlChanged)
+                    .on_submit(Message::CloudAddServer),
+                &modal.new_server_url,
+            ),
+            undo::input(
+                input("Name (optional), e.g. Production", &modal.new_server_name)
+                    .on_input(Message::CloudNewServerNameChanged)
+                    .on_submit(Message::CloudAddServer),
+                &modal.new_server_name,
+            ),
+            row![
+                Space::new().width(Length::Fill),
+                small_button("Cancel")
+                    .on_press(Message::CloudAddServerToggled(false))
+                    .style(button::secondary),
+                small_button("Add & Switch")
+                    .on_press_maybe(
+                        (!modal.new_server_url.trim().is_empty())
+                            .then_some(Message::CloudAddServer)
+                    )
+                    .style(button::primary),
+            ]
+            .spacing(8),
+        ]
+        .spacing(8),
+    )
+}
+
 // ---- building blocks ----
 
 /// text that takes the rest of its row and wraps, so long names and emails
 /// never push the row's buttons out of the card
-fn fill_text<'a>(label: impl text::IntoFragment<'a>, size: u32) -> text::Text<'a, Theme> {
+pub(crate) fn fill_text<'a>(
+    label: impl text::IntoFragment<'a>,
+    size: u32,
+) -> text::Text<'a, Theme> {
     text(label)
         .size(size)
         .wrapping(Wrapping::WordOrGlyph)
         .width(Length::Fill)
 }
 
-fn muted<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a, Theme> {
+pub(crate) fn muted<'a>(label: impl text::IntoFragment<'a>) -> text::Text<'a, Theme> {
     fill_text(label, 11).style(|theme: &Theme| text::Style {
         color: Some(muted_text_color(theme)),
     })
 }
 
 /// small uppercase caption above a panel, with optional actions on the right
-fn section<'a>(
+pub(crate) fn section<'a>(
     title: &'a str,
     trailing: Option<Element<'a, Message>>,
     content: impl Into<Element<'a, Message>>,
@@ -86,7 +184,7 @@ fn section<'a>(
     column![header, panel(content)].spacing(6).into()
 }
 
-fn panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+pub(crate) fn panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
     container(content)
         .padding(12)
         .width(Length::Fill)
@@ -106,7 +204,10 @@ fn panel<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
 }
 
 /// tinted box for confirmations and warnings
-fn callout<'a>(content: impl Into<Element<'a, Message>>, danger: bool) -> Element<'a, Message> {
+pub(crate) fn callout<'a>(
+    content: impl Into<Element<'a, Message>>,
+    danger: bool,
+) -> Element<'a, Message> {
     container(content)
         .padding(10)
         .width(Length::Fill)
@@ -121,7 +222,7 @@ fn callout<'a>(content: impl Into<Element<'a, Message>>, danger: bool) -> Elemen
         .into()
 }
 
-fn badge<'a>(label: impl text::IntoFragment<'a>, color: Color) -> Element<'a, Message> {
+pub(crate) fn badge<'a>(label: impl text::IntoFragment<'a>, color: Color) -> Element<'a, Message> {
     container(text(label).size(10).font(semibold()).color(color))
         .padding([1, 6])
         .style(move |_: &Theme| container::Style {
@@ -171,11 +272,11 @@ fn avatar<'a>(label: &str) -> Element<'a, Message> {
         .into()
 }
 
-fn small_button<'a>(label: &'a str) -> button::Button<'a, Message> {
+pub(crate) fn small_button<'a>(label: &'a str) -> button::Button<'a, Message> {
     button(text(label).size(12)).padding([4, 10])
 }
 
-fn divider<'a>() -> Element<'a, Message> {
+pub(crate) fn divider<'a>() -> Element<'a, Message> {
     rule::horizontal(1).style(rule::weak).into()
 }
 
@@ -202,12 +303,10 @@ pub fn view_cloud_modal<'a>(app: &'a Rustrest, modal: &'a CloudModal) -> Element
     let title = text("Rustrest Cloud").size(18).font(semibold());
     let header: Element<'a, Message> = match &signed_in {
         Some((server, email)) => row![
-            column![
-                title,
-                muted(format!("Signed in as {email} \u{00b7} {server}")),
-            ]
-            .spacing(2)
-            .width(Length::Fill),
+            column![title, muted(format!("Signed in as {email}"))]
+                .spacing(2)
+                .width(Length::Fill),
+            container(server_picker(app, server)).width(Length::Fixed(190.0)),
             small_button("Sync now")
                 .on_press(Message::CloudSyncAll)
                 .style(button::secondary),
@@ -223,7 +322,7 @@ pub fn view_cloud_modal<'a>(app: &'a Rustrest, modal: &'a CloudModal) -> Element
 
     let sections = match signed_in {
         Some(_) => signed_in_view(app, modal),
-        None => sign_in_view(modal),
+        None => sign_in_view(app, modal),
     };
     let body = scrollable(sections.padding(iced::Padding {
         right: 4.0,
@@ -275,15 +374,38 @@ pub fn view_cloud_modal<'a>(app: &'a Rustrest, modal: &'a CloudModal) -> Element
     )
 }
 
-fn sign_in_view<'a>(modal: &'a CloudModal) -> Column<'a, Message> {
+fn sign_in_view<'a>(app: &'a Rustrest, modal: &'a CloudModal) -> Column<'a, Message> {
     let input = |placeholder: &str, value: &'a str| {
         text_input(placeholder, value).size(13).padding([7, 10])
     };
 
-    let mut form = column![undo::input(
-        input("Server URL", &modal.server_url).on_input(Message::CloudServerUrlChanged),
-        &modal.server_url,
-    )]
+    // the bundled local server can't be removed
+    let removable =
+        !crate::app::cloud::same_server(&modal.server_url, crate::app::cloud::DEFAULT_SERVER_URL)
+            && app
+                .cloud
+                .servers
+                .iter()
+                .any(|s| crate::app::cloud::same_server(&s.url, &modal.server_url));
+    let mut server_row = row![server_picker(app, &modal.server_url)]
+        .spacing(8)
+        .align_y(Alignment::Center);
+    if removable {
+        server_row = server_row.push(
+            small_button("Remove")
+                .on_press(Message::CloudForgetServer(modal.server_url.clone()))
+                .style(button::secondary),
+        );
+    }
+    let mut form = column![
+        row![
+            text("Server").size(12).width(Length::Fixed(52.0)),
+            server_row
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center),
+        muted(modal.server_url.as_str()),
+    ]
     .spacing(8);
     if modal.sign_up {
         form = form.push(undo::input(
@@ -322,14 +444,15 @@ fn sign_in_view<'a>(modal: &'a CloudModal) -> Column<'a, Message> {
         .align_y(Alignment::Center),
     );
 
-    column![
-        muted(
-            "Sync collections across devices and share them with your team. \
-             Collections you upload keep working offline and sync when you save."
-        ),
-        panel(form),
-    ]
-    .spacing(14)
+    let mut view = column![muted(
+        "Sync collections across devices and share them with your team. \
+         Collections you upload keep working offline and sync when you save."
+    )]
+    .spacing(14);
+    if modal.adding_server {
+        view = view.push(add_server_form(modal));
+    }
+    view.push(panel(form))
 }
 
 fn signed_in_view<'a>(app: &'a Rustrest, modal: &'a CloudModal) -> Column<'a, Message> {
@@ -339,6 +462,9 @@ fn signed_in_view<'a>(app: &'a Rustrest, modal: &'a CloudModal) -> Column<'a, Me
         .find(|t| Some(&t.id) == modal.selected_team.as_ref());
 
     let mut body = column![].spacing(18);
+    if modal.adding_server {
+        body = body.push(add_server_form(modal));
+    }
     if let Some(conflicts) = conflicts_section(app) {
         body = body.push(conflicts);
     }

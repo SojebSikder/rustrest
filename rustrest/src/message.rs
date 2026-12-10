@@ -424,6 +424,9 @@ pub enum Message {
     // "Import cURL" modal
     ShowCurlImportModal,
     CurlImport(crate::ui::curl_import_modal::CurlImportMessage),
+    /// opens the "Publish Docs" modal for a collection
+    OpenDocsPublish(usize),
+    DocsPublish(crate::ui::docs_publish::DocsPublishMessage),
 
     // Help > About modal
     ShowAboutModal,
@@ -620,7 +623,15 @@ pub enum Message {
     /// opens the cloud modal to upload this collection
     OpenCloudUpload(usize),
     CloseCloudModal,
-    CloudServerUrlChanged(String),
+    /// switch to a server from the list
+    CloudServerPicked(String),
+    /// open or close the "Add server" form
+    CloudAddServerToggled(bool),
+    CloudNewServerUrlChanged(String),
+    CloudNewServerNameChanged(String),
+    CloudAddServer,
+    /// remove a server (and its kept sign-in) from the list
+    CloudForgetServer(String),
     CloudNameChanged(String),
     CloudEmailChanged(String),
     CloudPasswordChanged(String),

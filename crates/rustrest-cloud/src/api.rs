@@ -498,6 +498,71 @@ impl CloudClient {
             .map(|_| ())
     }
 
+    // ---- published docs ----
+
+    /// the collection's docs site, None until one was created
+    pub async fn doc_site(&self, collection_id: &str) -> Result<Option<DocSite>, CloudError> {
+        self.get(&format!("/api/collections/{collection_id}/docs-site"))
+            .await
+    }
+
+    /// creates the site on first save, then updates its settings
+    pub async fn save_doc_site(
+        &self,
+        collection_id: &str,
+        settings: &DocSiteSettings,
+    ) -> Result<DocSite, CloudError> {
+        self.call(
+            Method::PUT,
+            &format!("/api/collections/{collection_id}/docs-site"),
+            Some(settings),
+        )
+        .await
+    }
+
+    /// replaces the published content and makes the site live
+    pub async fn publish_docs(
+        &self,
+        collection_id: &str,
+        content: &rustrest_core::docs::DocSnapshot,
+    ) -> Result<DocSite, CloudError> {
+        self.call(
+            Method::POST,
+            &format!("/api/collections/{collection_id}/docs-site/publish"),
+            Some(&serde_json::json!({ "content": content })),
+        )
+        .await
+    }
+
+    pub async fn unpublish_docs(&self, collection_id: &str) -> Result<DocSite, CloudError> {
+        self.call::<_, ()>(
+            Method::POST,
+            &format!("/api/collections/{collection_id}/docs-site/unpublish"),
+            None,
+        )
+        .await
+    }
+
+    /// checks the custom domain's TXT record
+    pub async fn verify_docs_domain(&self, collection_id: &str) -> Result<DocSite, CloudError> {
+        self.call::<_, ()>(
+            Method::POST,
+            &format!("/api/collections/{collection_id}/docs-site/verify-domain"),
+            None,
+        )
+        .await
+    }
+
+    pub async fn delete_doc_site(&self, collection_id: &str) -> Result<(), CloudError> {
+        self.call::<Value, ()>(
+            Method::DELETE,
+            &format!("/api/collections/{collection_id}/docs-site"),
+            None,
+        )
+        .await
+        .map(|_| ())
+    }
+
     // ---- notifications ----
 
     /// the newest `limit` notifications plus the unread count

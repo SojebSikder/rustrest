@@ -25,6 +25,7 @@ use crate::ui::commit_modal::view_commit_modal;
 use crate::ui::confirm_dialog::view_confirm_dialog;
 use crate::ui::console_panel::{render_console_clear_bar, render_console_panel};
 use crate::ui::curl_import_modal::{CurlImportMessage, view_curl_import_modal};
+use crate::ui::docs_publish::{DocsPublishMessage, view_docs_publish_modal};
 use crate::ui::env_editor::render_env_editor;
 use crate::ui::export_plugin_picker::view_export_plugin_picker;
 use crate::ui::menu::menu::{
@@ -99,6 +100,7 @@ enum ActiveOverlay {
     ResponseTiming,
     Codegen,
     CurlImport,
+    DocsPublish,
     About,
     Notifications,
 }
@@ -168,6 +170,8 @@ pub fn subscription(app: &Rustrest) -> Subscription<Message> {
         Some(ActiveOverlay::Codegen)
     } else if app.overlays.curl_import_modal.is_some() {
         Some(ActiveOverlay::CurlImport)
+    } else if app.overlays.docs_publish.is_some() {
+        Some(ActiveOverlay::DocsPublish)
     } else if app.workbench.save_request_model.is_some() {
         Some(ActiveOverlay::SaveRequest)
     } else if app.env.editing_env_index.is_some() {
@@ -193,6 +197,9 @@ pub fn subscription(app: &Rustrest) -> Subscription<Message> {
             }
             Some(ActiveOverlay::CurlImport) => {
                 outside_click_sub!(Message::CurlImport(CurlImportMessage::Close))
+            }
+            Some(ActiveOverlay::DocsPublish) => {
+                outside_click_sub!(Message::DocsPublish(DocsPublishMessage::Close))
             }
             Some(ActiveOverlay::About) => outside_click_sub!(Message::CloseAboutModal),
             Some(ActiveOverlay::ConfirmDialog) => {
@@ -261,6 +268,9 @@ pub fn subscription(app: &Rustrest) -> Subscription<Message> {
         }
         Some(ActiveOverlay::CurlImport) => {
             escape_close_sub!(Message::CurlImport(CurlImportMessage::Close))
+        }
+        Some(ActiveOverlay::DocsPublish) => {
+            escape_close_sub!(Message::DocsPublish(DocsPublishMessage::Close))
         }
         Some(ActiveOverlay::About) => escape_close_sub!(Message::CloseAboutModal),
         Some(ActiveOverlay::ConfirmDialog) => {
@@ -865,6 +875,16 @@ fn view(app: &Rustrest, _window_id: window::Id) -> Element<'_, Message> {
             .align_x(Alignment::Center)
             .align_y(Alignment::Center);
         main_interface_stack = main_interface_stack.push(curl_overlay);
+    }
+
+    // "Publish Docs" modal overlay
+    if let Some(publish) = app.overlays.docs_publish.as_ref() {
+        let publish_overlay = container(view_docs_publish_modal(publish, app.spinner_tick))
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center);
+        main_interface_stack = main_interface_stack.push(publish_overlay);
     }
 
     // about modal overlay

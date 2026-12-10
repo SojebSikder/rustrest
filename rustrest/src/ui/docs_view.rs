@@ -184,6 +184,8 @@ pub enum DocsMessage {
     LinkClicked(markdown::Uri),
     CopyMarkdown,
     ExportMarkdown,
+    /// opens the "Publish Docs" modal (collection docs only)
+    Publish,
 }
 
 /// docs for a collection or folder: its own description plus generated docs
@@ -242,7 +244,7 @@ pub fn view<'a, Message: Clone + 'a>(
             .into();
     }
 
-    let toolbar = row![
+    let mut toolbar = row![
         mode_bar(
             state.doc.mode,
             &[DocsMode::Edit, DocsMode::Preview, DocsMode::Generated],
@@ -255,11 +257,19 @@ pub fn view<'a, Message: Clone + 'a>(
             .on_press(wrap(DocsMessage::CopyMarkdown)),
         button(text("Export .md").size(TEXT_BODY))
             .padding([4, 10])
-            .style(primary_button)
+            .style(secondary_button)
             .on_press(wrap(DocsMessage::ExportMarkdown)),
     ]
     .spacing(SPACE_MD)
     .align_y(Alignment::Center);
+    if state.target == DocsTarget::Collection {
+        toolbar = toolbar.push(
+            button(text("Publish...").size(TEXT_BODY))
+                .padding([4, 10])
+                .style(primary_button)
+                .on_press(wrap(DocsMessage::Publish)),
+        );
+    }
 
     let on_link = move |uri| wrap(DocsMessage::LinkClicked(uri));
     let content: Element<'a, Message> = if state.doc.mode == DocsMode::Generated {

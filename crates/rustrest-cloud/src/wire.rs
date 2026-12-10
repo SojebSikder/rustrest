@@ -296,3 +296,91 @@ pub struct NotificationPage {
     #[serde(default)]
     pub unread_count: usize,
 }
+
+// ---- published docs ----
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DocVisibility {
+    #[default]
+    Public,
+    Password,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocLink {
+    pub label: String,
+    pub url: String,
+}
+
+/// white-label settings of a published docs site
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DocBranding {
+    #[serde(default)]
+    pub site_title: String,
+    #[serde(default)]
+    pub logo_url: String,
+    #[serde(default)]
+    pub favicon_url: String,
+    /// `#rrggbb`, empty for the default accent
+    #[serde(default)]
+    pub primary_color: String,
+    /// `auto`, `light` or `dark`
+    #[serde(default)]
+    pub theme: String,
+    #[serde(default)]
+    pub footer_text: String,
+    #[serde(default)]
+    pub header_links: Vec<DocLink>,
+    #[serde(default)]
+    pub custom_css: String,
+    #[serde(default)]
+    pub hide_powered_by: bool,
+}
+
+/// DNS records that point a custom domain at the docs server
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct DocDnsSetup {
+    pub cname_name: String,
+    pub cname_target: String,
+    pub txt_name: String,
+    pub txt_value: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct DocSite {
+    pub id: String,
+    pub collection_id: String,
+    pub slug: String,
+    pub published: bool,
+    #[serde(default)]
+    pub published_at: Option<String>,
+    pub visibility: DocVisibility,
+    #[serde(default)]
+    pub has_password: bool,
+    #[serde(default)]
+    pub custom_domain: Option<String>,
+    #[serde(default)]
+    pub domain_verified: bool,
+    #[serde(default)]
+    pub branding: DocBranding,
+    /// public link at /docs/{slug}
+    pub url: String,
+    /// https link on the custom domain, once verified
+    #[serde(default)]
+    pub domain_url: Option<String>,
+    #[serde(default)]
+    pub dns: Option<DocDnsSetup>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct DocSiteSettings {
+    /// empty keeps the current slug (or picks one for a new site)
+    pub slug: String,
+    pub visibility: DocVisibility,
+    /// None keeps the stored password, Some("") removes it
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub password: Option<String>,
+    pub custom_domain: String,
+    pub branding: DocBranding,
+}

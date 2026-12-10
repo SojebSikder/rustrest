@@ -6,6 +6,7 @@ mod collection_settings;
 mod collections;
 mod curl_import;
 mod docs;
+mod docs_publish;
 mod environment;
 pub mod file_watch;
 mod git;
@@ -1046,7 +1047,15 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
         Message::OpenCloudModal => cloud::open_modal(app, None),
         Message::OpenCloudUpload(col_id) => cloud::open_modal(app, Some(col_id)),
         Message::CloseCloudModal => cloud::close_modal(app),
-        Message::CloudServerUrlChanged(v) => cloud::edit_modal(app, |m| m.server_url = v),
+        Message::CloudServerPicked(url) => cloud::switch_server(app, url),
+        Message::CloudAddServerToggled(open) => cloud::edit_modal(app, |m| {
+            m.adding_server = open;
+            m.error = None;
+        }),
+        Message::CloudNewServerUrlChanged(v) => cloud::edit_modal(app, |m| m.new_server_url = v),
+        Message::CloudNewServerNameChanged(v) => cloud::edit_modal(app, |m| m.new_server_name = v),
+        Message::CloudAddServer => cloud::add_server(app),
+        Message::CloudForgetServer(url) => cloud::forget_server(app, url),
         Message::CloudNameChanged(v) => cloud::edit_modal(app, |m| m.name = v),
         Message::CloudEmailChanged(v) => cloud::edit_modal(app, |m| m.email = v),
         Message::CloudPasswordChanged(v) => cloud::edit_modal(app, |m| m.password = v),
@@ -1975,6 +1984,8 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
         Message::Codegen(msg) => codegen::update(app, msg),
         Message::ShowCurlImportModal => curl_import::open(app),
         Message::CurlImport(msg) => curl_import::update(app, msg),
+        Message::OpenDocsPublish(col_id) => docs_publish::open(app, col_id),
+        Message::DocsPublish(msg) => docs_publish::update(app, msg),
         Message::ShowAboutModal => overlays::show_about_modal(app),
         Message::CloseAboutModal => overlays::close_about_modal(app),
         Message::AboutModalAction(action) => overlays::about_modal_action(app, action),

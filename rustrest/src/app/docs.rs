@@ -124,6 +124,7 @@ pub fn update(app: &mut Rustrest, message: DocsMessage) -> Task<Message> {
             Task::none()
         }
         DocsMessage::LinkClicked(uri) => link_clicked(uri),
+        DocsMessage::Publish => super::docs_publish::open(app, collection_id),
         DocsMessage::CopyMarkdown => {
             let Some(markdown) = regenerate(app, idx) else {
                 return Task::none();

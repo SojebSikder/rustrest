@@ -249,6 +249,7 @@ pub fn from_cloud(env: &CloudEnvironment) -> Environment {
         cloud: Some(EnvCloudLink {
             id: env.id.clone(),
             team_id: env.team_id.clone(),
+            server_url: String::new(),
             rev: env.rev,
             base_name: env.name.clone(),
             base: env.data.clone(),

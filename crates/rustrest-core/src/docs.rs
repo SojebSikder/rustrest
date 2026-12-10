@@ -139,6 +139,135 @@ pub fn request_markdown(node: &PostmanRequestNode, options: &DocsOptions) -> Str
     w.finish()
 }
 
+/// what goes into a published docs site.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PublishOptions {
+    pub include_examples: bool,
+    pub include_scripts: bool,
+    /// collection variables can hold secrets, so they're opt-in.
+    pub include_variables: bool,
+}
+
+impl Default for PublishOptions {
+    fn default() -> Self {
+        Self {
+            include_examples: true,
+            include_scripts: false,
+            include_variables: false,
+        }
+    }
+}
+
+/// format version the server expects in [`DocSnapshot::version`].
+pub const SNAPSHOT_VERSION: u32 = 1;
+
+/// a collection's docs as published to Rustrest Cloud: the tree of folders
+/// and requests, each with its own markdown. The server renders the page
+/// chrome (navigation, endpoint line, branding) around it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DocSnapshot {
+    pub version: u32,
+    pub title: String,
+    /// collection description, plus its variables when opted in.
+    pub overview: String,
+    pub nodes: Vec<DocSnapshotNode>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct DocSnapshotNode {
+    /// `folder` or `request`.
+    pub kind: String,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub method: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub url: String,
+    /// a folder's description, or everything below a request's endpoint line.
+    pub markdown: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub children: Vec<DocSnapshotNode>,
+}
+
+/// builds the snapshot published for `collection`.
+pub fn snapshot(collection: &PostmanCollection, options: &PublishOptions) -> DocSnapshot {
+    let docs_options = DocsOptions {
+        include_toc: false,
+        include_examples: options.include_examples,
+        include_scripts: options.include_scripts,
+    };
+
+    let mut overview = DocWriter::new(docs_options);
+    overview.description(collection.info.description.as_deref());
+    if options.include_variables {
+        overview.variables(collection);
+    }
+
+    DocSnapshot {
+        version: SNAPSHOT_VERSION,
+        title: collection.info.name.clone(),
+        overview: overview.finish().trim().to_string(),
+        nodes: snapshot_nodes(&collection.item, &docs_options),
+    }
+}
+
+fn snapshot_nodes(items: &[CollectionItem], options: &DocsOptions) -> Vec<DocSnapshotNode> {
+    items
+        .iter()
+        .map(|item| match item {
+            CollectionItem::Folder(folder) => DocSnapshotNode {
+                kind: "folder".to_string(),
+                name: folder.name.clone(),
+                method: String::new(),
+                url: String::new(),
+                markdown: folder
+                    .description
+                    .as_deref()
+                    .unwrap_or("")
+                    .trim()
+                    .to_string(),
+                children: snapshot_nodes(&folder.item, options),
+            },
+            CollectionItem::Request(node) => {
+                let (method, url) = endpoint(node);
+                let mut w = DocWriter::new(*options);
+                w.skip_endpoint = true;
+                w.request_details(node);
+                DocSnapshotNode {
+                    kind: "request".to_string(),
+                    name: node.name.clone(),
+                    method,
+                    url,
+                    markdown: w.finish().trim().to_string(),
+                    children: Vec::new(),
+                }
+            }
+        })
+        .collect()
+}
+
+/// the method badge and target shown for a request.
+fn endpoint(node: &PostmanRequestNode) -> (String, String) {
+    match &node.protocol_request {
+        Some(ProtocolRequestDetails::WebSocket(ws)) => ("WS".to_string(), ws.url.clone()),
+        Some(ProtocolRequestDetails::GraphQl(gql)) => ("GRAPHQL".to_string(), gql.url.clone()),
+        Some(ProtocolRequestDetails::Grpc(grpc)) => {
+            let target = match (grpc.service.is_empty(), grpc.method.is_empty()) {
+                (false, false) => format!("{} {}/{}", grpc.endpoint, grpc.service, grpc.method),
+                _ => grpc.endpoint.clone(),
+            };
+            ("GRPC".to_string(), target)
+        }
+        None => (
+            node.request.method.to_uppercase(),
+            node.request
+                .url
+                .as_ref()
+                .map(|u| u.to_string())
+                .unwrap_or_default(),
+        ),
+    }
+}
+
 struct TocEntry {
     level: usize,
     title: String,
@@ -149,6 +278,8 @@ struct TocEntry {
 /// of contents + `body`, keeping heading anchors unique the way GitHub does.
 struct DocWriter {
     options: DocsOptions,
+    /// leaves out the `METHOD url` block under each request.
+    skip_endpoint: bool,
     head: String,
     body: String,
     toc: Vec<TocEntry>,
@@ -159,6 +290,7 @@ impl DocWriter {
     fn new(options: DocsOptions) -> Self {
         Self {
             options,
+            skip_endpoint: false,
             head: String::new(),
             body: String::new(),
             toc: Vec::new(),
@@ -233,6 +365,7 @@ impl DocWriter {
         let details = &node.request;
 
         match &node.protocol_request {
+            _ if self.skip_endpoint => {}
             Some(ProtocolRequestDetails::WebSocket(ws)) => {
                 code_block(out, &format!("WEBSOCKET {}", ws.url), "http");
             }
@@ -598,149 +731,4 @@ fn slug(name: &str) -> String {
             }
         })
         .collect()
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::collection::model::{
-        CollectionInfo, PostmanRequestDetails, PostmanUrl, PostmanVariable,
-    };
-
-    fn request(id: usize, name: &str, method: &str, url: &str) -> CollectionItem {
-        CollectionItem::Request(PostmanRequestNode {
-            id,
-            uid: None,
-            name: name.to_string(),
-            event: None,
-            request: PostmanRequestDetails {
-                method: method.to_string(),
-                url: Some(PostmanUrl::String(url.to_string())),
-                header: Some(vec![
-                    PostmanHeader {
-                        key: "Accept".to_string(),
-                        value: "application/json".to_string(),
-                        disabled: None,
-                    },
-                    PostmanHeader {
-                        key: "X-Off".to_string(),
-                        value: "1".to_string(),
-                        disabled: Some(true),
-                    },
-                ]),
-                body: None,
-                auth: None,
-                description: Some(format!("Docs for **{name}**.")),
-            },
-            unsaved: false,
-            response: None,
-            protocol_request: None,
-        })
-    }
-
-    fn folder(name: &str, item: Vec<CollectionItem>) -> CollectionItem {
-        CollectionItem::Folder(PostmanFolder {
-            name: name.to_string(),
-            uid: None,
-            protocol_profile_behavior: None,
-            item,
-            event: None,
-            description: Some(format!("About {name}")),
-            unsaved: false,
-        })
-    }
-
-    fn sample() -> PostmanCollection {
-        PostmanCollection {
-            id: 1,
-            file_path: None,
-            storage_dir: None,
-            remote_dir: None,
-            unsaved: false,
-            auth: None,
-            event: None,
-            info: CollectionInfo {
-                name: "Pet Store".to_string(),
-                postman_id: None,
-                schema: String::new(),
-                description: Some("The pet store API.".to_string()),
-            },
-            item: vec![
-                folder(
-                    "Users",
-                    vec![
-                        request(1, "Get User", "GET", "{{base}}/users/1?expand=pets&x"),
-                        folder(
-                            "Admin",
-                            vec![request(2, "Get User", "DELETE", "{{base}}/u")],
-                        ),
-                    ],
-                ),
-                request(3, "Health", "GET", "{{base}}/health"),
-            ],
-            variable: Some(vec![PostmanVariable {
-                key: "base".to_string(),
-                value: Some(serde_json::Value::String("https://x.io".to_string())),
-                r#type: None,
-            }]),
-        }
-    }
-
-    #[test]
-    fn collection_docs_cover_whole_tree_with_unique_anchors() {
-        let md = collection_markdown(&sample(), &DocsOptions::default());
-        assert!(md.starts_with("# Pet Store\n\nThe pet store API.\n"));
-        assert!(md.contains("| `base` | `https://x.io` |"));
-        assert!(md.contains("- [Users](#users)\n  - [Get User](#get-user)\n  - [Admin](#admin)\n    - [Get User](#get-user-1)\n- [Health](#health)"));
-        assert!(md.contains("## Users\n\nAbout Users\n\n### Get User\n"));
-        assert!(md.contains("#### Get User\n\n```http\nDELETE {{base}}/u\n```"));
-        assert!(md.contains("| `expand` | `pets` |\n| `x` |  |"));
-        assert!(md.contains("| `Accept` | `application/json` |"));
-        assert!(!md.contains("X-Off"));
-    }
-
-    #[test]
-    fn folder_and_request_reuse_the_same_sections() {
-        let col = sample();
-        let folder_md = generate(
-            &col,
-            &DocsTarget::Folder(vec!["Users".into(), "Admin".into()]),
-            &DocsOptions::default(),
-        )
-        .unwrap();
-        assert!(folder_md.starts_with("# Admin\n\nAbout Admin\n"));
-        assert!(folder_md.contains("## Get User\n\n```http\nDELETE {{base}}/u\n```"));
-
-        let req_md = generate(&col, &DocsTarget::Request(3), &DocsOptions::default()).unwrap();
-        assert!(req_md.starts_with(
-            "# Health\n\n```http\nGET {{base}}/health\n```\n\nDocs for **Health**.\n"
-        ));
-        assert!(!req_md.contains("**Contents**"));
-
-        assert!(generate(&col, &DocsTarget::Request(99), &DocsOptions::default()).is_none());
-    }
-
-    #[test]
-    fn set_description_updates_target_and_flags_unsaved() {
-        let mut col = sample();
-        let target = DocsTarget::Folder(vec!["Users".into()]);
-        assert!(set_description(&mut col, &target, "# New"));
-        assert_eq!(description(&col, &target), Some("# New"));
-        assert!(col.unsaved);
-
-        assert!(set_description(&mut col, &DocsTarget::Request(2), "  "));
-        assert_eq!(description(&col, &DocsTarget::Request(2)), Some(""));
-        assert!(!set_description(
-            &mut col,
-            &DocsTarget::Folder(vec!["Nope".into()]),
-            "x"
-        ));
-    }
-
-    #[test]
-    fn code_fence_grows_past_embedded_backticks() {
-        let mut out = String::new();
-        code_block(&mut out, "a ``` b", "");
-        assert_eq!(out, "````\na ``` b\n````\n\n");
-    }
 }

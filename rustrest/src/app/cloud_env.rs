@@ -11,13 +11,26 @@ use rustrest_cloud::wire::CloudEnvironment;
 use rustrest_cloud::{CloudClient, CloudError};
 use rustrest_core::collection::env::EnvCloudLink;
 
-/// teams with at least one environment open in this workspace
+/// whether an environment link belongs to the active server. Links from
+/// another server stay put until the user switches back to it.
+fn on_active_server(app: &Rustrest, link: &EnvCloudLink) -> bool {
+    match app.cloud.server_url() {
+        Some(active) => {
+            link.server_url.is_empty() || super::cloud::same_server(&link.server_url, &active)
+        }
+        None => false,
+    }
+}
+
+/// teams on the active server with at least one environment open in this workspace
 pub fn linked_teams(app: &Rustrest) -> Vec<String> {
     let mut teams: Vec<String> = app
         .env
         .environments
         .iter()
-        .filter_map(|e| Some(e.cloud.as_ref()?.team_id.clone()))
+        .filter_map(|e| e.cloud.as_ref())
+        .filter(|link| on_active_server(app, link))
+        .map(|link| link.team_id.clone())
         .collect();
     teams.sort();
     teams.dedup();
@@ -37,9 +50,33 @@ fn persist_workspace(app: &mut Rustrest) {
     crate::workspace::save(&app.build_workspace_manifest());
 }
 
+/// links saved before servers were recorded belong to the server they were
+/// last synced with, which is the one active when this build first signs in
+fn claim_unrecorded_links(app: &mut Rustrest) {
+    let Some(active) = app.cloud.server_url() else {
+        return;
+    };
+    let mut claimed = false;
+    for link in app
+        .env
+        .environments
+        .iter_mut()
+        .filter_map(|e| e.cloud.as_mut())
+    {
+        if link.server_url.is_empty() {
+            link.server_url = active.clone();
+            claimed = true;
+        }
+    }
+    if claimed {
+        persist_workspace(app);
+    }
+}
+
 // ---- sync ----
 
 pub fn sync_all(app: &mut Rustrest) -> Task<Message> {
+    claim_unrecorded_links(app);
     let teams = linked_teams(app);
     Task::batch(
         teams
@@ -64,7 +101,10 @@ pub fn sync_team(app: &mut Rustrest, team_id: String) -> Task<Message> {
         .enumerate()
         .filter(|(idx, _)| app.env.editing_env_index != Some(*idx))
         .filter_map(|(_, env)| {
-            let link = env.cloud.as_ref().filter(|l| l.team_id == team_id)?;
+            let link = env
+                .cloud
+                .as_ref()
+                .filter(|l| l.team_id == team_id && on_active_server(app, l))?;
             Some(EnvJob {
                 link: link.clone(),
                 mine: Shared::of(env),
@@ -359,6 +399,7 @@ pub fn upload(app: &mut Rustrest) -> Task<Message> {
     let (Some(idx), Some(team_id)) = (modal.upload_environment, modal.selected_team.clone()) else {
         return Task::none();
     };
+    let server_url = app.cloud.server_url().unwrap_or_default();
     let Some(env) = app.env.environments.get_mut(idx) else {
         return Task::none();
     };
@@ -373,6 +414,7 @@ pub fn upload(app: &mut Rustrest) -> Task<Message> {
     env.cloud = Some(EnvCloudLink {
         id: rustrest_cloud::convert::new_uid(),
         team_id: team_id.clone(),
+        server_url,
         ..EnvCloudLink::default()
     });
     app.cloud.modal = None;
@@ -397,7 +439,10 @@ pub fn open(app: &mut Rustrest, env_id: String) -> Task<Message> {
     else {
         return Task::none();
     };
-    let env = env_sync::from_cloud(remote);
+    let mut env = env_sync::from_cloud(remote);
+    if let (Some(link), Some(server)) = (env.cloud.as_mut(), app.cloud.server_url()) {
+        link.server_url = server;
+    }
     let name = env.name.clone();
     app.env.environments.push(env);
     app.env.active_env_index = Some(app.env.environments.len() - 1);
