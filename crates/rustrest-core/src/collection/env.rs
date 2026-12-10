@@ -19,6 +19,10 @@ pub struct Environment {
 pub struct EnvCloudLink {
     pub id: String,
     pub team_id: String,
+    /// server the environment lives on; empty for links made before this was
+    /// recorded, which the next sign-in claims
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub server_url: String,
     /// server rev the base is from; 0 until the first upload lands
     pub rev: i64,
     /// the server's name and shared data as of `rev`, the common ancestor

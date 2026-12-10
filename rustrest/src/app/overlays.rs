@@ -28,6 +28,7 @@ pub struct OverlaysState {
     pub codegen_modal: Option<crate::ui::codegen_modal::CodegenModalState>,
     pub codegen_prefs: crate::ui::codegen_modal::CodegenPrefs,
     pub curl_import_modal: Option<crate::ui::curl_import_modal::CurlImportModalState>,
+    pub docs_publish: Option<crate::ui::docs_publish::DocsPublishState>,
     pub confirm_dialog: Option<ConfirmDialogState>,
     pub active_context_menu: Option<ContextMenu>,
     pub context_menu_position: iced::Point,

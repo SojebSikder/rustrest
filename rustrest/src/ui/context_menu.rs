@@ -294,9 +294,15 @@ pub fn render_context_menu_overlay<'a>(app: &Rustrest) -> Option<Element<'a, Mes
             }
             if app.cloud.linked.contains_key(&col_id) {
                 opts.push(("Sync with Cloud", Message::CloudSync(col_id)));
+            } else if let Some(server) = app.cloud.other_server.get(&col_id) {
+                opts.push((
+                    "Switch to Its Cloud Server",
+                    Message::CloudServerPicked(server.clone()),
+                ));
             } else {
                 opts.push(("Upload to Cloud...", Message::OpenCloudUpload(col_id)));
             }
+            opts.push(("Publish Docs...", Message::OpenDocsPublish(col_id)));
             opts.push(("Export As...", Message::ExportCollectionPressed(col_id)));
             if !app.plugins.plugin_manager.export_formats().is_empty() {
                 opts.push((

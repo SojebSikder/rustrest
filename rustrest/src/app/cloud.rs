@@ -43,17 +43,151 @@ fn write_account(path: &Path, account: &SavedAccount) {
     }
 }
 
-/// writes rotated tokens to disk the moment they arrive
+/// writes rotated tokens to disk the moment they arrive: into the active
+/// account when this client's server is the active one, otherwise into that
+/// server's stashed account (a request still in flight after a switch)
 fn persist_refreshes(client: &CloudClient) {
-    client.set_on_refresh(std::sync::Arc::new(|session| {
-        let (Some(session), Some(path)) = (session, account_path()) else {
+    let server = client.base_url().to_string();
+    client.set_on_refresh(std::sync::Arc::new(move |session| {
+        let Some(session) = session else {
             return;
         };
-        if let Some(mut account) = read_account(&path) {
+        if let Some(path) = account_path()
+            && let Some(mut account) = read_account(&path)
+            && same_server(&account.server_url, &server)
+        {
             account.session = session.clone();
             write_account(&path, &account);
+            return;
+        }
+        let mut servers = read_servers();
+        if let Some(stash) = servers
+            .iter_mut()
+            .find(|s| same_server(&s.url, &server))
+            .and_then(|s| s.account.as_mut())
+        {
+            stash.session = session.clone();
+            write_servers(&servers);
         }
     }));
+}
+
+// ---- servers ----
+
+/// a cloud server the user has used, with the sign-in kept for it while
+/// another server is active
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub struct ServerProfile {
+    pub url: String,
+    /// shown in the server list; empty shows the host
+    #[serde(default)]
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    account: Option<StashedAccount>,
+}
+
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+struct StashedAccount {
+    email: String,
+    session: Session,
+    #[serde(default)]
+    last_team: Option<String>,
+}
+
+impl ServerProfile {
+    pub fn new(url: &str, name: &str) -> Self {
+        Self {
+            url: normalize_server(url),
+            name: name.trim().to_string(),
+            account: None,
+        }
+    }
+
+    pub fn label(&self) -> String {
+        if !self.name.is_empty() {
+            return self.name.clone();
+        }
+        let host = self
+            .url
+            .split_once("://")
+            .map_or(self.url.as_str(), |(_, rest)| rest);
+        host.to_string()
+    }
+
+    /// signed in here, so switching to it needs no password
+    pub fn has_account(&self) -> bool {
+        self.account.is_some()
+    }
+
+    pub fn account_email(&self) -> Option<&str> {
+        self.account.as_ref().map(|a| a.email.as_str())
+    }
+}
+
+#[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
+struct ServerFile {
+    servers: Vec<ServerProfile>,
+}
+
+fn servers_path() -> Option<PathBuf> {
+    Some(
+        dirs::data_dir()?
+            .join(crate::APP_NAME)
+            .join("cloud_servers.json"),
+    )
+}
+
+fn read_servers() -> Vec<ServerProfile> {
+    servers_path()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|text| serde_json::from_str::<ServerFile>(&text).ok())
+        .map(|f| f.servers)
+        .unwrap_or_default()
+}
+
+fn write_servers(servers: &[ServerProfile]) {
+    let Some(path) = servers_path() else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let file = ServerFile {
+        servers: servers.to_vec(),
+    };
+    if let Ok(json) = serde_json::to_string_pretty(&file) {
+        let _ = std::fs::write(path, json);
+    }
+}
+
+/// `https://Host/` → `https://host`
+pub fn normalize_server(url: &str) -> String {
+    let url = url.trim().trim_end_matches('/');
+    match url.split_once("://") {
+        Some((scheme, rest)) => {
+            let (host, path) = rest.split_once('/').map_or((rest, ""), |(h, p)| (h, p));
+            let mut out = format!("{}://{}", scheme.to_lowercase(), host.to_lowercase());
+            if !path.is_empty() {
+                out.push('/');
+                out.push_str(path);
+            }
+            out
+        }
+        None => url.to_string(),
+    }
+}
+
+pub fn same_server(a: &str, b: &str) -> bool {
+    normalize_server(a) == normalize_server(b)
+}
+
+/// whether something linked to `linked_server` belongs to the active server.
+/// links from before servers were recorded (empty) belong to whichever is active.
+fn on_server(linked_server: &str, active: Option<&str>) -> bool {
+    match active {
+        None => true,
+        Some(active) => linked_server.is_empty() || same_server(linked_server, active),
+    }
 }
 
 /// Rustrest Cloud status for the status bar and sidebar
@@ -80,7 +214,12 @@ fn cache_dir(collection_id: &str) -> Option<PathBuf> {
 
 #[derive(Debug, Clone, Default)]
 pub struct CloudModal {
+    /// server the sign-in form signs in to
     pub server_url: String,
+    /// the "Add server" form is open
+    pub adding_server: bool,
+    pub new_server_url: String,
+    pub new_server_name: String,
     pub name: String,
     pub email: String,
     pub password: String,
@@ -129,8 +268,13 @@ pub struct CloudState {
     pub modal: Option<CloudModal>,
     /// team picked last in the modal, preselected when it opens again
     pub last_team: Option<String>,
-    /// app collection id -> (cache dir, sync state)
+    /// app collection id -> (cache dir, sync state), for the active server only
     pub linked: HashMap<usize, (PathBuf, SyncState)>,
+    /// app collection id -> server url, for open cloud collections that sync
+    /// with a server other than the active one
+    pub other_server: HashMap<usize, String>,
+    /// servers to pick from, the active one included
+    pub servers: Vec<ServerProfile>,
     runs: HashMap<usize, SyncRun>,
     /// syncs requested while one was already running
     resync: HashSet<usize>,
@@ -149,7 +293,7 @@ pub struct CloudState {
 
 impl CloudState {
     pub fn load() -> Self {
-        match account_path().and_then(|p| read_account(&p)) {
+        let mut state = match account_path().and_then(|p| read_account(&p)) {
             Some(account) => {
                 let client = CloudClient::new(&account.server_url, Some(account.session));
                 persist_refreshes(&client);
@@ -161,7 +305,33 @@ impl CloudState {
                 }
             }
             None => Self::default(),
+        };
+        state.servers = read_servers();
+        state.add_server(DEFAULT_SERVER_URL, "Local");
+        if let Some(url) = state.server_url() {
+            state.add_server(&url, "");
         }
+        state
+    }
+
+    /// the active server, while signed in
+    pub fn server_url(&self) -> Option<String> {
+        self.client.as_ref().map(|c| c.base_url().to_string())
+    }
+
+    /// adds `url` to the server list unless it's there already
+    pub fn add_server(&mut self, url: &str, name: &str) {
+        if !self.servers.iter().any(|s| same_server(&s.url, url)) {
+            self.servers.push(ServerProfile::new(url, name));
+        }
+    }
+
+    fn profile_mut(&mut self, url: &str) -> Option<&mut ServerProfile> {
+        self.servers.iter_mut().find(|s| same_server(&s.url, url))
+    }
+
+    pub(super) fn save_servers(&self) {
+        write_servers(&self.servers);
     }
 
     pub fn status(&self) -> CloudStatus {
@@ -226,15 +396,28 @@ pub fn refresh_links(app: &mut Rustrest) {
         .filter_map(|c| Some((c.id, c.storage_dir.as_deref()?)))
         .collect();
 
-    app.cloud
-        .linked
-        .retain(|col_id, (dir, _)| open.get(col_id) == Some(&dir.as_path()));
+    // syncing a collection against a server it doesn't live on answers 404,
+    // which would unlink it, so only the active server's collections link
+    let active = app.cloud.server_url();
+    let active = active.as_deref();
+    app.cloud.linked.retain(|col_id, (dir, state)| {
+        open.get(col_id) == Some(&dir.as_path()) && on_server(&state.server_url, active)
+    });
+    app.cloud.other_server.clear();
 
     for (col_id, dir) in open {
-        if let std::collections::hash_map::Entry::Vacant(slot) = app.cloud.linked.entry(col_id)
-            && let Some(state) = SyncState::load(dir)
-        {
-            slot.insert((dir.to_path_buf(), state));
+        if app.cloud.linked.contains_key(&col_id) {
+            continue;
+        }
+        let Some(state) = SyncState::load(dir) else {
+            continue;
+        };
+        if on_server(&state.server_url, active) {
+            app.cloud.linked.insert(col_id, (dir.to_path_buf(), state));
+        } else {
+            app.cloud
+                .other_server
+                .insert(col_id, state.server_url.clone());
         }
     }
 }
@@ -249,7 +432,7 @@ pub fn open_modal(app: &mut Rustrest, upload_collection: Option<usize>) -> Task<
         .map(|c| c.base_url().to_string())
         .unwrap_or_else(|| DEFAULT_SERVER_URL.to_string());
     app.cloud.modal = Some(CloudModal {
-        server_url,
+        server_url: normalize_server(&server_url),
         email: app.cloud.email.clone().unwrap_or_default(),
         selected_team: app.cloud.last_team.clone(),
         upload_collection,
@@ -322,11 +505,19 @@ pub fn signed_in(
             let (client, email) = *signed_in;
             persist_refreshes(&client);
 
+            let url = client.base_url().to_string();
             app.cloud.client = Some(client);
             app.cloud.email = Some(email);
             app.cloud.expired = false;
             app.cloud.online = None;
             app.cloud.save_account();
+            app.cloud.add_server(&url, "");
+            if let Some(profile) = app.cloud.profile_mut(&url) {
+                // the active account lives in cloud.json
+                profile.account = None;
+            }
+            app.cloud.save_servers();
+            refresh_links(app);
 
             if let Some(modal) = app.cloud.modal.as_mut() {
                 modal.password.clear();
@@ -343,6 +534,15 @@ pub fn signed_in(
 
 pub fn sign_out(app: &mut Rustrest) -> Task<Message> {
     let client = app.cloud.client.take();
+    if let Some(url) = client.as_ref().map(|c| c.base_url().to_string()) {
+        if let Some(profile) = app.cloud.profile_mut(&url) {
+            profile.account = None;
+        }
+        app.cloud.save_servers();
+        if let Some(modal) = app.cloud.modal.as_mut() {
+            modal.server_url = normalize_server(&url);
+        }
+    }
     app.cloud.email = None;
     app.cloud.last_team = None;
     app.cloud.expired = false;
@@ -364,6 +564,180 @@ pub fn sign_out(app: &mut Rustrest) -> Task<Message> {
         Some(client) => Task::perform(async move { client.logout().await }, |_| Message::None),
         None => Task::none(),
     }
+}
+
+/// makes `url` the active server. The current sign-in is kept for switching
+/// back, and the target's kept sign-in (if any) is resumed without a password;
+/// otherwise the modal shows the sign-in form for it.
+pub fn switch_server(app: &mut Rustrest, url: String) -> Task<Message> {
+    let url = normalize_server(&url);
+    if url.is_empty() {
+        return Task::none();
+    }
+    if let Some(modal) = app.cloud.modal.as_mut() {
+        modal.server_url = url.clone();
+        modal.adding_server = false;
+        modal.error = None;
+    }
+    if app
+        .cloud
+        .server_url()
+        .is_some_and(|active| same_server(&active, &url))
+    {
+        return Task::none();
+    }
+    app.cloud.add_server(&url, "");
+
+    // keep the current sign-in for later
+    if let (Some(client), Some(email)) = (app.cloud.client.take(), app.cloud.email.take()) {
+        let last_team = app.cloud.last_team.take();
+        if let (Some(session), Some(profile)) =
+            (client.session(), app.cloud.profile_mut(client.base_url()))
+        {
+            profile.account = Some(StashedAccount {
+                email,
+                session,
+                last_team,
+            });
+        }
+    }
+    app.cloud.email = None;
+    app.cloud.last_team = None;
+    app.cloud.online = None;
+    app.cloud.expired = false;
+    app.cloud.waiting.clear();
+    app.cloud.resync.clear();
+    app.cloud.env_resync.clear();
+    if let Some(path) = account_path() {
+        let _ = std::fs::remove_file(path);
+    }
+    if let Some(modal) = app.cloud.modal.as_mut() {
+        modal.teams.clear();
+        modal.collections.clear();
+        modal.environments.clear();
+        modal.members.clear();
+        modal.selected_team = None;
+        modal.email.clear();
+        modal.password.clear();
+    }
+    app.status_bar.clear(STATUS_ID);
+    super::cloud_notifications::reset(app);
+
+    // resume the target's kept sign-in
+    let stashed = app
+        .cloud
+        .profile_mut(&url)
+        .and_then(|profile| profile.account.take());
+    app.cloud.save_servers();
+    let label = app
+        .cloud
+        .servers
+        .iter()
+        .find(|s| same_server(&s.url, &url))
+        .map(|s| s.label())
+        .unwrap_or_else(|| url.clone());
+
+    let Some(stashed) = stashed else {
+        refresh_links(app);
+        update_status(app);
+        if app.cloud.modal.is_none() {
+            return open_modal(app, None);
+        }
+        return Task::none();
+    };
+    let client = CloudClient::new(&url, Some(stashed.session));
+    persist_refreshes(&client);
+    app.cloud.client = Some(client);
+    app.cloud.email = Some(stashed.email.clone());
+    app.cloud.last_team = stashed.last_team.clone();
+    app.cloud.save_account();
+    if let Some(modal) = app.cloud.modal.as_mut() {
+        modal.email = stashed.email;
+        modal.selected_team = stashed.last_team;
+    }
+    refresh_links(app);
+    update_status(app);
+
+    let mut tasks = vec![
+        sync_all(app),
+        Task::done(Message::ShowToast(
+            format!("Switched to {label}"),
+            ToastStatus::Success,
+        )),
+    ];
+    if app.cloud.modal.is_some() {
+        tasks.push(load_teams(app));
+    }
+    Task::batch(tasks)
+}
+
+/// adds the server typed into the modal's "Add server" form and switches to it
+pub fn add_server(app: &mut Rustrest) -> Task<Message> {
+    let Some(modal) = app.cloud.modal.as_mut() else {
+        return Task::none();
+    };
+    let url = normalize_server(&modal.new_server_url);
+    let valid = url
+        .split_once("://")
+        .is_some_and(|(scheme, host)| matches!(scheme, "http" | "https") && !host.is_empty());
+    if !valid {
+        modal.error = Some("Enter the server's address, like https://cloud.example.com".into());
+        return Task::none();
+    }
+    let name = modal.new_server_name.trim().to_string();
+    modal.new_server_url.clear();
+    modal.new_server_name.clear();
+    match app.cloud.profile_mut(&url) {
+        Some(profile) if !name.is_empty() => profile.name = name,
+        Some(_) => {}
+        None => app.cloud.servers.push(ServerProfile::new(&url, &name)),
+    }
+    app.cloud.save_servers();
+    switch_server(app, url)
+}
+
+/// removes a server from the list along with its kept sign-in. The active
+/// server can't be forgotten; sign out of it first.
+pub fn forget_server(app: &mut Rustrest, url: String) -> Task<Message> {
+    if app
+        .cloud
+        .server_url()
+        .is_some_and(|active| same_server(&active, &url))
+        || same_server(&url, DEFAULT_SERVER_URL)
+    {
+        return Task::none();
+    }
+    let Some(pos) = app
+        .cloud
+        .servers
+        .iter()
+        .position(|s| same_server(&s.url, &url))
+    else {
+        return Task::none();
+    };
+    let profile = app.cloud.servers.remove(pos);
+    let label = profile.label();
+    app.cloud.save_servers();
+    if let Some(modal) = app.cloud.modal.as_mut()
+        && same_server(&modal.server_url, &url)
+    {
+        modal.server_url = normalize_server(DEFAULT_SERVER_URL);
+    }
+    // revoke the kept session rather than leaving it valid on the server
+    let task = match profile.account {
+        Some(account) => {
+            let client = CloudClient::new(&profile.url, Some(account.session));
+            Task::perform(async move { client.logout().await }, |_| Message::None)
+        }
+        None => Task::none(),
+    };
+    Task::batch([
+        task,
+        Task::done(Message::ShowToast(
+            format!("Removed {label}"),
+            ToastStatus::Info,
+        )),
+    ])
 }
 
 pub(super) fn load_teams(app: &mut Rustrest) -> Task<Message> {
@@ -826,6 +1200,12 @@ pub fn upload(app: &mut Rustrest) -> Task<Message> {
             false,
             Some("This collection already syncs with the cloud".into()),
         );
+        return Task::none();
+    }
+    if let Some(server) = app.cloud.other_server.get(&col_id) {
+        let message =
+            format!("This collection syncs with {server}; switch to that server to sync it");
+        modal_busy(app, false, Some(message));
         return Task::none();
     }
     let Some(col) = app.collections.iter_mut().find(|c| c.id == col_id) else {
