@@ -612,3 +612,125 @@ pub fn toggle_folder_collapsed(
     }
     Task::none()
 }
+
+/// folder path (names from the collection root) of the folder holding
+/// request `request_id`, if it's in `items`
+fn request_parent_path(
+    items: &[crate::collection::collection::CollectionItem],
+    request_id: usize,
+    prefix: &mut Vec<String>,
+) -> Option<Vec<String>> {
+    use crate::collection::collection::CollectionItem;
+    for item in items {
+        match item {
+            CollectionItem::Request(req) if req.id == request_id => return Some(prefix.clone()),
+            CollectionItem::Request(_) => {}
+            CollectionItem::Folder(folder) => {
+                prefix.push(folder.name.clone());
+                let found = request_parent_path(&folder.item, request_id, prefix);
+                prefix.pop();
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+    }
+    None
+}
+
+/// where the sidebar toolbar's "New Request"/"New Folder" puts the new
+/// item: the selected sidebar row, else the active tab's collection/folder,
+/// else the first collection. `None` when there are no collections.
+pub fn toolbar_target(app: &Rustrest) -> Option<(usize, Vec<String>)> {
+    let exists = |id: usize| app.collections.iter().any(|c| c.id == id);
+
+    if let Some(key) = app
+        .sidebar
+        .sidebar_selection_anchor
+        .as_ref()
+        .filter(|key| app.sidebar.selected_sidebar_items.contains(*key))
+    {
+        let target = match key {
+            SidebarItemKey::Collection(id) => (*id, Vec::new()),
+            SidebarItemKey::Folder {
+                collection_id,
+                path,
+            } => (*collection_id, path.clone()),
+            SidebarItemKey::Request {
+                collection_id,
+                parent_path,
+                ..
+            } => (*collection_id, parent_path.clone()),
+        };
+        if exists(target.0) {
+            return Some(target);
+        }
+    }
+
+    if let Some(tab_state) = app.tabs.get(app.active_tab_index) {
+        let target = match &tab_state.content {
+            WorkspaceContent::CollectionRoot { collection_id, .. } => {
+                Some((*collection_id, Vec::new()))
+            }
+            WorkspaceContent::Folder(state) => match &state.target {
+                rustrest_core::docs::DocsTarget::Folder(path) => {
+                    Some((state.collection_id, path.clone()))
+                }
+                _ => Some((state.collection_id, Vec::new())),
+            },
+            _ => tab_state.tab.collection_id.map(|col_id| {
+                let path = app
+                    .collections
+                    .iter()
+                    .find(|c| c.id == col_id)
+                    .zip(tab_state.tab.request_id)
+                    .and_then(|(col, req_id)| {
+                        request_parent_path(&col.item, req_id, &mut Vec::new())
+                    })
+                    .unwrap_or_default();
+                (col_id, path)
+            }),
+        };
+        if let Some(target) = target.filter(|(id, _)| exists(*id)) {
+            return Some(target);
+        }
+    }
+
+    app.collections.first().map(|c| (c.id, Vec::new()))
+}
+
+/// toolbar "New Request": adds it to [`toolbar_target`], or opens a
+/// scratch HTTP tab when there's no collection to put it in
+pub fn new_request_pressed(app: &mut Rustrest) -> Task<Message> {
+    let message = match toolbar_target(app) {
+        Some((collection_id, parent_folder_path)) => Message::AddRequestPressed {
+            collection_id,
+            parent_folder_path,
+        },
+        None => Message::NewProtocolTabPressed(crate::app::NewTabProtocol::Http),
+    };
+    super::update(app, message)
+}
+
+/// toolbar "New Folder": adds it to [`toolbar_target`]
+pub fn new_folder_pressed(app: &mut Rustrest) -> Task<Message> {
+    let Some((collection_id, parent_folder_path)) = toolbar_target(app) else {
+        return Task::none();
+    };
+    super::update(
+        app,
+        Message::AddFolderPressed {
+            collection_id,
+            parent_folder_path,
+        },
+    )
+}
+
+/// collapses every collection and all of their folders
+pub fn collapse_all_collections(app: &mut Rustrest) -> Task<Message> {
+    let ids: Vec<usize> = app.collections.iter().map(|c| c.id).collect();
+    for id in ids {
+        collapse_collection_tree(app, id);
+    }
+    Task::none()
+}

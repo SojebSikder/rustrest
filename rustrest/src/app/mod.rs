@@ -1693,6 +1693,16 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
 
         Message::NewTabPressed => workbench::new_tab_pressed(app),
         Message::ShowNewTabMenu => overlays::show_new_tab_menu(app),
+        Message::ShowSidebarNewMenu => {
+            overlays::show_menu_at_cursor(app, crate::ui::context_menu::ContextMenu::SidebarNew)
+        }
+        Message::ShowSidebarImportMenu => overlays::show_menu_at_cursor(
+            app,
+            crate::ui::context_menu::ContextMenu::SidebarImport,
+        ),
+        Message::SidebarNewRequestPressed => sidebar::new_request_pressed(app),
+        Message::SidebarNewFolderPressed => sidebar::new_folder_pressed(app),
+        Message::CollapseAllCollections => sidebar::collapse_all_collections(app),
         Message::NewProtocolTabPressed(protocol) => {
             workbench::new_protocol_tab_pressed(app, protocol)
         }

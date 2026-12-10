@@ -212,6 +212,7 @@ pub fn var_input<'a, Message>(placeholder: &str, value: &str) -> VarInput<'a, Me
         placeholder: placeholder.to_string(),
         value: value.to_string(),
         on_input: None,
+        on_submit: None,
         padding: text_input::DEFAULT_PADDING,
         width: Length::Fill,
         secure: false,
@@ -223,6 +224,7 @@ pub struct VarInput<'a, Message> {
     placeholder: String,
     value: String,
     on_input: Option<Rc<dyn Fn(String) -> Message + 'a>>,
+    on_submit: Option<Message>,
     padding: Padding,
     width: Length,
     secure: bool,
@@ -243,6 +245,12 @@ impl<'a, Message> VarInput<'a, Message> {
 
     pub fn on_input(mut self, on_input: impl Fn(String) -> Message + 'a) -> Self {
         self.on_input = Some(Rc::new(on_input));
+        self
+    }
+
+    /// sent when Enter is pressed with no completion list open
+    pub fn on_submit(mut self, message: Message) -> Self {
+        self.on_submit = Some(message);
         self
     }
 
@@ -268,6 +276,9 @@ impl<'a, Message: Clone + 'a> From<VarInput<'a, Message>> for Element<'a, Messag
             .padding(input.padding)
             .width(input.width)
             .secure(input.secure);
+        if let Some(on_submit) = input.on_submit {
+            widget = widget.on_submit(on_submit);
+        }
         let Some(on_input) = input.on_input else {
             return widget.into();
         };

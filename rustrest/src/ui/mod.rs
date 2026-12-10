@@ -43,4 +43,5 @@ pub mod tooltip;
 pub mod undo;
 pub mod unsaved;
 pub mod var_assist;
+pub mod wheel_passthrough;
 pub mod workspace;

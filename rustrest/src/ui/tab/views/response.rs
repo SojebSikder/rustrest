@@ -659,8 +659,7 @@ where
 
                         let editor = with_context_menu(editor, context_menu_msg.clone());
 
-                        // long lines don't wrap, so the editor is as wide as the
-                        // widest line and scrolls sideways in here
+                        let editor = crate::ui::wheel_passthrough::wheel_passthrough(editor);
                         let editor: Element<Message> = scrollable(editor)
                             .direction(scrollable::Direction::Horizontal(
                                 scrollable::Scrollbar::default(),

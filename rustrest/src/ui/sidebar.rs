@@ -258,7 +258,53 @@ fn render_search_box(app: &Rustrest) -> Element<'_, Message> {
         );
     }
 
+    search_row = search_row.push(toolbar_icon(
+        "+",
+        "New Request",
+        Message::SidebarNewRequestPressed,
+    ));
+
     search_row.into()
+}
+
+fn toolbar_icon<'a>(label: &'a str, hint: &'a str, on_press: Message) -> Element<'a, Message> {
+    crate::ui::tooltip::with_tooltip(
+        button(text(label).size(TEXT_BASE))
+            .on_press(on_press)
+            .style(icon_button)
+            .padding([2, 6]),
+        hint,
+        iced::widget::tooltip::Position::Bottom,
+    )
+}
+
+/// Postman-style actions above the collection tree: "New" and "Import"
+/// dropdowns plus quick buttons for a new collection and collapsing all
+fn render_toolbar(app: &Rustrest) -> Element<'_, Message> {
+    let mut toolbar = row![
+        button(text("New").size(TEXT_BODY).font(semibold()))
+            .on_press(Message::ShowSidebarNewMenu)
+            .style(primary_button)
+            .padding([4, 10]),
+        button(text("Import").size(TEXT_BODY))
+            .on_press(Message::ShowSidebarImportMenu)
+            .style(secondary_button)
+            .padding([4, 10]),
+        Space::new().width(Length::Fill),
+        toolbar_icon("⊕", "New Collection", Message::CreateNewCollectionPressed),
+    ]
+    .spacing(SPACE_XS)
+    .align_y(Alignment::Center);
+
+    if !app.collections.is_empty() {
+        toolbar = toolbar.push(toolbar_icon(
+            "⊟",
+            "Collapse All",
+            Message::CollapseAllCollections,
+        ));
+    }
+
+    toolbar.into()
 }
 
 pub fn render_sidebar(app: &Rustrest) -> Element<'_, Message> {
@@ -439,13 +485,11 @@ pub fn render_sidebar(app: &Rustrest) -> Element<'_, Message> {
 
     sidebar_contents = sidebar_contents.push(render_plugins_section(app));
 
-    let content: Element<'_, Message> = if app.collections.is_empty() {
-        scrollable(sidebar_contents).into()
-    } else {
-        column![render_search_box(app), scrollable(sidebar_contents)]
-            .spacing(SPACE_SM)
-            .into()
-    };
+    let mut content = column![render_toolbar(app)].spacing(SPACE_SM);
+    if !app.collections.is_empty() {
+        content = content.push(render_search_box(app));
+    }
+    let content = content.push(scrollable(sidebar_contents));
 
     container(content)
         .width(Length::Fixed(app.layout.sidebar_width))

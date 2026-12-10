@@ -87,12 +87,17 @@ where
         request_row = request_row.push(custom_method_input);
     }
 
+    let mut url_field = var_input("https://api.example.com/v1/resource", &tab.url)
+        .on_input(move |u| wrap_msg(TabMessage::UrlChanged(u)))
+        .path_variables(&tab.path_variables)
+        .padding([8, 12])
+        .width(Length::Fill);
+    // Enter in the URL bar sends, like clicking Send
+    if !tab.is_loading {
+        url_field = url_field.on_submit(on_send.clone());
+    }
     let url_input = with_context_menu(
-        var_input("https://api.example.com/v1/resource", &tab.url)
-            .on_input(move |u| wrap_msg(TabMessage::UrlChanged(u)))
-            .path_variables(&tab.path_variables)
-            .padding([8, 12])
-            .width(Length::Fill),
+        url_field,
         wrap_msg(TabMessage::ShowFieldContextMenu(
             TabFieldTarget::Url,
             tab.url.clone(),
