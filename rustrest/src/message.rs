@@ -435,6 +435,14 @@ pub enum Message {
     ReleaseNotesLoaded(Result<String, String>),
     ReleaseNotesLinkClicked(String),
 
+    // Help menu links and welcome tab
+    FileBugReport,
+    RequestFeature,
+    OpenDocumentation,
+    OpenRepository,
+    ViewLicense,
+    ShowWelcome,
+
     //
     ShowCollectionContextMenu(usize),
     ShowGitActionsMenu(usize),

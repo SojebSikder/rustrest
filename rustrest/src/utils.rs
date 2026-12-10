@@ -180,6 +180,31 @@ pub fn update_node(items: &mut Vec<CollectionItem>, target_id: usize, tab: &Tab)
     true
 }
 
+/// opens `url` in the user's default browser.
+pub fn open_url(url: &str) -> std::io::Result<()> {
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        // `url.dll` hands the URL to the default handler verbatim. going
+        // through `cmd /C start` would mangle query strings containing `&`.
+        let mut c = std::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", url]);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut c = std::process::Command::new("open");
+        c.arg(url);
+        c
+    };
+    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    let mut command = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(url);
+        c
+    };
+    command.spawn().map(|_| ())
+}
+
 /// opens `dir` in the OS file manager (Explorer, Finder, or the xdg default).
 pub fn open_in_file_manager(dir: &std::path::Path) {
     #[cfg(target_os = "windows")]

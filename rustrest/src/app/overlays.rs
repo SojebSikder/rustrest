@@ -267,6 +267,24 @@ pub fn menu_interaction(
             MenuMessage::ViewReleaseNotes => {
                 return super::update(app, Message::ViewReleaseNotes);
             }
+            MenuMessage::FileBugReport => {
+                return super::update(app, Message::FileBugReport);
+            }
+            MenuMessage::RequestFeature => {
+                return super::update(app, Message::RequestFeature);
+            }
+            MenuMessage::OpenDocumentation => {
+                return super::update(app, Message::OpenDocumentation);
+            }
+            MenuMessage::OpenRepository => {
+                return super::update(app, Message::OpenRepository);
+            }
+            MenuMessage::ViewLicense => {
+                return super::update(app, Message::ViewLicense);
+            }
+            MenuMessage::ShowWelcome => {
+                return super::update(app, Message::ShowWelcome);
+            }
             MenuMessage::HelpAbout => {
                 return super::update(app, Message::ShowAboutModal);
             }

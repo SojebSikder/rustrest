@@ -19,35 +19,42 @@ pub fn tab_bar_scroll_id() -> Id {
     Id::new("tab-bar-scroll")
 }
 
+/// the getting-started content, shown when no tabs are open and in the
+/// Help > Show Welcome tab.
+fn render_welcome<'a>() -> Element<'a, Message> {
+    column![
+        iced::widget::text(format!("Welcome to {}", APP_NAME))
+            .size(TEXT_TITLE)
+            .font(semibold()),
+        iced::widget::text("Create a new request or collection to get started.")
+            .size(TEXT_BASE)
+            .color(crate::theme::colors().text_muted),
+        row![
+            button(text("New Request").size(TEXT_BASE))
+                .on_press(Message::ShowNewTabMenu)
+                .style(success_button)
+                .padding([8, 16]),
+            button(text("New Collection").size(TEXT_BASE))
+                .on_press(Message::CreateNewCollectionPressed)
+                .style(primary_button)
+                .padding([8, 16]),
+            button(text("New Terminal").size(TEXT_BASE))
+                .on_press(Message::NewTerminalTabPressed)
+                .style(secondary_button)
+                .padding([8, 16]),
+        ]
+        .spacing(SPACE_SM),
+    ]
+    .spacing(SPACE_SM)
+    .align_x(Alignment::Center)
+    .into()
+}
+
 pub fn render_workbench(app: &Rustrest) -> Element<'_, Message> {
     let env_selector = super::sidebar::render_env_selector(app);
 
     if app.tabs.is_empty() {
-        let empty_state = column![
-            iced::widget::text(format!("Welcome to {}", APP_NAME))
-                .size(TEXT_TITLE)
-                .font(semibold()),
-            iced::widget::text("Create a new request or collection to get started.")
-                .size(TEXT_BASE)
-                .color(crate::theme::colors().text_muted),
-            row![
-                button(text("New Request").size(TEXT_BASE))
-                    .on_press(Message::ShowNewTabMenu)
-                    .style(success_button)
-                    .padding([8, 16]),
-                button(text("New Collection").size(TEXT_BASE))
-                    .on_press(Message::CreateNewCollectionPressed)
-                    .style(primary_button)
-                    .padding([8, 16]),
-                button(text("New Terminal").size(TEXT_BASE))
-                    .on_press(Message::NewTerminalTabPressed)
-                    .style(secondary_button)
-                    .padding([8, 16]),
-            ]
-            .spacing(SPACE_SM),
-        ]
-        .spacing(SPACE_SM)
-        .align_x(Alignment::Center);
+        let empty_state = render_welcome();
 
         return column![
             row![Space::new().width(Length::Fill), env_selector].align_y(Alignment::Center),
@@ -84,6 +91,7 @@ pub fn render_workbench(app: &Rustrest) -> Element<'_, Message> {
             WorkspaceContent::Plugin { .. } => text("EXT").size(10).into(),
             WorkspaceContent::PluginManager => text("PLUGINS").size(10).into(),
             WorkspaceContent::ReleaseNotes(_) => text("DOCS").size(10).into(),
+            WorkspaceContent::Welcome => text("").size(11).into(),
             WorkspaceContent::Folder(_) => text("DIR").size(10).into(),
             WorkspaceContent::WebSocket(_) => text("WS").size(11).into(),
             WorkspaceContent::GraphQl(_) => text("GQL").size(11).into(),
@@ -319,6 +327,13 @@ pub fn render_workbench(app: &Rustrest) -> Element<'_, Message> {
             &app.theme.active.iced,
             app.spinner_tick,
         ),
+        WorkspaceContent::Welcome => container(render_welcome())
+            .width(Length::Fill)
+            .height(Length::Fill)
+            .padding(SPACE_XL)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::Center)
+            .into(),
 
         WorkspaceContent::WebSocket(state) => super::tab::ws::view(
             state,
