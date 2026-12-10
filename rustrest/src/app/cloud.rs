@@ -226,6 +226,8 @@ pub struct CloudModal {
     pub sign_up: bool,
     pub busy: bool,
     pub error: Option<String>,
+    /// non-error status, e.g. "check your email" after signing up
+    pub notice: Option<String>,
     pub teams: Vec<Team>,
     pub selected_team: Option<String>,
     pub collections: Vec<CloudCollection>,
@@ -480,20 +482,39 @@ pub fn submit_auth(app: &mut Rustrest) -> Task<Message> {
     }
     modal.busy = true;
     modal.error = None;
+    modal.notice = None;
 
     let client = CloudClient::new(&server_url, None);
     Task::perform(
         async move {
             if sign_up {
-                client.register(&name, &email, &password).await?;
+                if let Some(notice) = client.register(&name, &email, &password).await? {
+                    // the account only exists once the emailed link is opened
+                    return Ok(Err(notice));
+                }
             }
             client.login(&email, &password).await?;
-            Ok((client, email))
+            Ok(Ok((client, email)))
         },
-        |result: Result<(CloudClient, String), CloudError>| {
-            Message::CloudSignedIn(result.map(Box::new).map_err(|e| e.to_string()))
+        |result: Result<Result<(CloudClient, String), String>, CloudError>| match result {
+            Ok(Err(notice)) => Message::CloudVerifyEmailSent(notice),
+            Ok(Ok(signed_in)) => Message::CloudSignedIn(Ok(Box::new(signed_in))),
+            Err(e) => Message::CloudSignedIn(Err(e.to_string())),
         },
     )
+}
+
+/// Sign-up went through but the server waits for the emailed link: switch
+/// the form to sign-in and say what to do next.
+pub fn verify_email_sent(app: &mut Rustrest, notice: String) -> Task<Message> {
+    if let Some(modal) = app.cloud.modal.as_mut() {
+        modal.busy = false;
+        modal.error = None;
+        modal.sign_up = false;
+        modal.password.clear();
+        modal.notice = Some(notice);
+    }
+    Task::none()
 }
 
 pub fn signed_in(
@@ -521,6 +542,7 @@ pub fn signed_in(
 
             if let Some(modal) = app.cloud.modal.as_mut() {
                 modal.password.clear();
+                modal.notice = None;
             }
             modal_busy(app, false, None);
             Task::batch([load_teams(app), sync_all(app)])

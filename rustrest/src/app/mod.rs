@@ -1062,11 +1062,13 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
         Message::CloudToggleSignUp => cloud::edit_modal(app, |m| {
             m.sign_up = !m.sign_up;
             m.error = None;
+            m.notice = None;
         }),
         Message::CloudNewTeamNameChanged(v) => cloud::edit_modal(app, |m| m.new_team_name = v),
         Message::CloudInviteEmailChanged(v) => cloud::edit_modal(app, |m| m.invite_email = v),
         Message::CloudSubmitAuth => cloud::submit_auth(app),
         Message::CloudSignedIn(result) => cloud::signed_in(app, result),
+        Message::CloudVerifyEmailSent(notice) => cloud::verify_email_sent(app, notice),
         Message::CloudSignOut => cloud::sign_out(app),
         Message::CloudConnectionChanged(online) => cloud::connection_changed(app, online),
         Message::CloudSessionExpired => cloud::session_expired(app),

@@ -346,6 +346,12 @@ pub fn view_cloud_modal<'a>(app: &'a Rustrest, modal: &'a CloudModal) -> Element
         container(spinner_with_label(app.spinner_tick, "Working..."))
             .width(Length::Fill)
             .into()
+    } else if let Some(notice) = &modal.notice {
+        container(fill_text(notice.as_str(), 12).style(|theme: &Theme| text::Style {
+            color: Some(theme.palette().success),
+        }))
+            .width(Length::Fill)
+            .into()
     } else {
         Space::new().width(Length::Fill).into()
     };

@@ -142,17 +142,32 @@ impl CloudClient {
 
     // ---- auth ----
 
+    /// Creates an account. Servers that confirm addresses by email answer
+    /// 202 Accepted and only create the account once the emailed link is
+    /// opened. that case returns `Some(message to show)` and signing in has
+    /// to wait. `None` means the account exists and can sign in right away.
     pub async fn register(
         &self,
         name: &str,
         email: &str,
         password: &str,
-    ) -> Result<(), CloudError> {
+    ) -> Result<Option<String>, CloudError> {
         let body = serde_json::json!({ "name": name, "email": email, "password": password });
         let (status, text) = self
             .send(Method::POST, "/api/auth/register", Some(&body), None)
             .await?;
-        check::<Value>(status, &text).map(|_| ())
+        check::<Value>(status, &text)?;
+        if status != StatusCode::ACCEPTED {
+            return Ok(None);
+        }
+        let message = serde_json::from_str::<Envelope<Value>>(&text)
+            .map(|e| e.message)
+            .ok()
+            .filter(|m| !m.trim().is_empty())
+            .unwrap_or_else(|| {
+                "Check your email for a link to confirm your address, then sign in".to_string()
+            });
+        Ok(Some(message))
     }
 
     pub async fn login(&self, email: &str, password: &str) -> Result<Session, CloudError> {

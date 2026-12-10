@@ -638,6 +638,8 @@ pub enum Message {
     CloudToggleSignUp,
     CloudSubmitAuth,
     CloudSignedIn(Result<Box<(rustrest_cloud::CloudClient, String)>, String>),
+    /// signed up. the server emailed a confirmation link (message to show)
+    CloudVerifyEmailSent(String),
     CloudSignOut,
     /// the realtime socket connected (true) or couldn't reach the server (false)
     CloudConnectionChanged(bool),
