@@ -11,6 +11,7 @@ pub mod file_watch;
 mod git;
 mod graphql;
 mod grpc;
+mod help;
 mod layout;
 mod overlays;
 mod plugin_collection_ops;
@@ -87,6 +88,8 @@ pub enum WorkspaceContent {
     PluginManager,
     /// Help > View Release Notes: the running version's notes, fetched from GitHub
     ReleaseNotes(crate::ui::release_notes::ReleaseNotesState),
+    /// Help > Show Welcome: the getting-started page shown when no tabs are open
+    Welcome,
     WebSocket(crate::ui::tab::ws::WsTabState),
     GraphQl(crate::ui::tab::graphql::GraphQlTabState),
     Grpc(crate::ui::tab::grpc::GrpcTabState),
@@ -254,7 +257,9 @@ impl Rustrest {
                     // plugin panels are re-derived from the plugin on demand;
                     // nothing to persist.
                     WorkspaceContent::Plugin { .. } => None,
-                    WorkspaceContent::PluginManager | WorkspaceContent::ReleaseNotes(_) => None,
+                    WorkspaceContent::PluginManager
+                    | WorkspaceContent::ReleaseNotes(_)
+                    | WorkspaceContent::Welcome => None,
                     WorkspaceContent::Folder(_) => None,
                 })
                 .collect();
@@ -459,7 +464,9 @@ impl Rustrest {
                 WorkspaceContent::Terminal { .. } => false,
                 WorkspaceContent::RemoteFile { .. } => false,
                 WorkspaceContent::Plugin { .. } => false,
-                WorkspaceContent::PluginManager | WorkspaceContent::ReleaseNotes(_) => false,
+                WorkspaceContent::PluginManager
+                | WorkspaceContent::ReleaseNotes(_)
+                | WorkspaceContent::Welcome => false,
                 WorkspaceContent::Folder(_) => false,
             };
             if belongs {
@@ -510,7 +517,9 @@ impl Rustrest {
                 WorkspaceContent::Terminal { .. } => {}
                 WorkspaceContent::RemoteFile { .. } => {}
                 WorkspaceContent::Plugin { .. } => {}
-                WorkspaceContent::PluginManager | WorkspaceContent::ReleaseNotes(_) => {}
+                WorkspaceContent::PluginManager
+                | WorkspaceContent::ReleaseNotes(_)
+                | WorkspaceContent::Welcome => {}
                 WorkspaceContent::Folder(_) => {}
                 WorkspaceContent::WebSocket(_)
                 | WorkspaceContent::GraphQl(_)
@@ -1260,7 +1269,8 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
                                 WorkspaceContent::RemoteFile { .. } => false,
                                 WorkspaceContent::Plugin { .. } => false,
                                 WorkspaceContent::PluginManager
-                                | WorkspaceContent::ReleaseNotes(_) => false,
+                                | WorkspaceContent::ReleaseNotes(_)
+                                | WorkspaceContent::Welcome => false,
                                 WorkspaceContent::Folder(_) => false,
                                 WorkspaceContent::WebSocket(_)
                                 | WorkspaceContent::GraphQl(_)
@@ -1960,6 +1970,12 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
         Message::ViewReleaseNotes => release_notes::view_release_notes(app),
         Message::ReleaseNotesLoaded(result) => release_notes::release_notes_loaded(app, result),
         Message::ReleaseNotesLinkClicked(uri) => docs::link_clicked(uri),
+        Message::FileBugReport => help::file_bug_report(),
+        Message::RequestFeature => help::request_feature(),
+        Message::OpenDocumentation => help::open_url(help::DOCS_URL),
+        Message::OpenRepository => help::open_url(help::REPO_URL),
+        Message::ViewLicense => help::open_url(help::LICENSE_URL),
+        Message::ShowWelcome => help::show_welcome(app),
         Message::SaveRequestConfirmed => workbench::save_request_confirmed(app),
         Message::SaveActiveRequestShortcut => workbench::save_active_request_shortcut(app), // end save_request_model actions
 

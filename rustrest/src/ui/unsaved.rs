@@ -27,7 +27,9 @@ pub fn tab_is_unsaved(app: &Rustrest, tab_state: &TabState) -> bool {
         WorkspaceContent::Terminal { .. } => false,
         WorkspaceContent::RemoteFile { dirty, .. } => *dirty,
         WorkspaceContent::Plugin { .. } => false,
-        WorkspaceContent::PluginManager | WorkspaceContent::ReleaseNotes(_) => false,
+        WorkspaceContent::PluginManager
+        | WorkspaceContent::ReleaseNotes(_)
+        | WorkspaceContent::Welcome => false,
         WorkspaceContent::Folder(_) => false,
     }
 }
