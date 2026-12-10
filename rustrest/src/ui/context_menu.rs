@@ -170,6 +170,10 @@ pub enum ContextMenu {
     /// agent chat message) - Copy only, no Paste
     PluginText(String),
     NewTab,
+    /// the sidebar toolbar's "New" dropdown
+    SidebarNew,
+    /// the sidebar toolbar's "Import" dropdown
+    SidebarImport,
 }
 
 /// wraps any widget with a right-click handler that opens the shared context menu.
@@ -212,7 +216,7 @@ pub fn render_context_menu_overlay<'a>(app: &Rustrest) -> Option<Element<'a, Mes
         ContextMenu::TextField { .. } => false,
         ContextMenu::MultiSelection(_) => false,
         ContextMenu::PluginText(_) => false,
-        ContextMenu::NewTab => false,
+        ContextMenu::NewTab | ContextMenu::SidebarNew | ContextMenu::SidebarImport => false,
     };
     if is_editing {
         return None;
@@ -224,6 +228,30 @@ pub fn render_context_menu_overlay<'a>(app: &Rustrest) -> Option<Element<'a, Mes
             format!("Delete {count} Items"),
             Message::ContextMenuAction(Box::new(Message::BatchDeleteSelectedPressed)),
         )];
+        return Some(position_dropdown(
+            app.overlays.context_menu_position,
+            options,
+        ));
+    }
+
+    if let ContextMenu::SidebarImport = context_menu {
+        // built-in importers, then one entry per plugin import format
+        // (same list as File > Import)
+        let mut options: Vec<(String, Message)> = vec![
+            ("Collection File...".into(), Message::ImportCollectionPressed),
+            ("Git Folder...".into(), Message::ImportGitCollectionPressed),
+            ("cURL...".into(), Message::ShowCurlImportModal),
+        ];
+        for (plugin_id, format) in app.plugins.plugin_manager.import_formats() {
+            options.push((
+                format.title,
+                Message::ImportCollectionViaPluginPressed(plugin_id, format.id, format.extensions),
+            ));
+        }
+        let options = options
+            .into_iter()
+            .map(|(label, message)| (label, Message::ContextMenuAction(Box::new(message))))
+            .collect();
         return Some(position_dropdown(
             app.overlays.context_menu_position,
             options,
@@ -457,6 +485,34 @@ pub fn render_context_menu_overlay<'a>(app: &Rustrest) -> Option<Element<'a, Mes
                 Message::NewProtocolTabPressed(crate::app::NewTabProtocol::Grpc),
             ),
         ],
+        ContextMenu::SidebarNew => {
+            let mut opts = vec![
+                ("HTTP Request", Message::SidebarNewRequestPressed),
+                ("Collection", Message::CreateNewCollectionPressed),
+                ("Folder", Message::SidebarNewFolderPressed),
+                (
+                    "WebSocket",
+                    Message::NewProtocolTabPressed(crate::app::NewTabProtocol::WebSocket),
+                ),
+                (
+                    "GraphQL",
+                    Message::NewProtocolTabPressed(crate::app::NewTabProtocol::GraphQl),
+                ),
+                (
+                    "gRPC",
+                    Message::NewProtocolTabPressed(crate::app::NewTabProtocol::Grpc),
+                ),
+                ("Environment", Message::CreateEnvironmentPressed),
+                ("Workspace", Message::CreateWorkspacePressed),
+                ("Terminal", Message::NewTerminalTabPressed),
+            ];
+            if app.collections.is_empty() {
+                // "Folder" would have to invent a collection; keep it simple
+                opts.retain(|(label, _)| *label != "Folder");
+            }
+            opts
+        }
+        ContextMenu::SidebarImport => unreachable!("handled by the early return above"),
     };
 
     // wrap every option so clicking it always closes the menu

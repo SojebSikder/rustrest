@@ -85,7 +85,12 @@ pub fn show_git_actions_menu(app: &mut Rustrest, col_id: usize) -> Task<Message>
 }
 
 pub fn show_new_tab_menu(app: &mut Rustrest) -> Task<Message> {
-    app.overlays.active_context_menu = Some(ContextMenu::NewTab);
+    show_menu_at_cursor(app, ContextMenu::NewTab)
+}
+
+/// opens `menu` as a dropdown under the mouse cursor
+pub fn show_menu_at_cursor(app: &mut Rustrest, menu: ContextMenu) -> Task<Message> {
+    app.overlays.active_context_menu = Some(menu);
     app.overlays.context_menu_position = app.cursor_position;
     Task::none()
 }

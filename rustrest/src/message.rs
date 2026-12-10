@@ -868,6 +868,14 @@ pub enum Message {
 
     // new tab protocol picker
     ShowNewTabMenu,
+    /// sidebar toolbar: "New" / "Import" dropdowns
+    ShowSidebarNewMenu,
+    ShowSidebarImportMenu,
+    /// sidebar toolbar: add a request/folder to the selected or active collection
+    SidebarNewRequestPressed,
+    SidebarNewFolderPressed,
+    /// sidebar toolbar: collapse every collection
+    CollapseAllCollections,
     NewProtocolTabPressed(NewTabProtocol),
 
     // websocket
