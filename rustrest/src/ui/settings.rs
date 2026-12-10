@@ -309,6 +309,25 @@ fn view_general_tab(app: &Rustrest) -> iced::Element<'_, Message> {
             .style(|theme: &Theme| text::Style {
                 color: Some(muted_text_color(theme)),
             }),
+        text("Storage").size(12).style(|theme: &Theme| text::Style {
+            color: Some(muted_text_color(theme)),
+        }),
+        button(
+            text(if app.settings.clearing_cache {
+                "Clearing..."
+            } else {
+                "Clear Cache"
+            })
+            .size(13),
+        )
+        .on_press_maybe((!app.settings.clearing_cache).then_some(Message::ClearCachePressed))
+        .padding([6, 12])
+        .style(button::secondary),
+        text("Removes downloaded remote agents, leftover temporary downloads and the cached plugin gallery. Collections, environments, settings and plugins are kept.")
+            .size(11)
+            .style(|theme: &Theme| text::Style {
+                color: Some(muted_text_color(theme)),
+            }),
     ]
     .spacing(10)
     .into()

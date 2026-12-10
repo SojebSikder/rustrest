@@ -2,6 +2,7 @@
 
 mod app;
 mod app_settings;
+mod cache;
 mod collection;
 mod collection_adapter;
 mod http_client;
