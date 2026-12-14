@@ -801,9 +801,10 @@ impl PluginManager {
     ) -> Result<serde_json::Value, PluginError> {
         let plugin = self.find_active(plugin_id)?;
         let runtime = plugin.runtime.as_mut().expect("checked active");
+        let fuel = crate::codec::data_call_fuel(bytes.len());
         runtime
             .handles
-            .call_json(&mut runtime.store, "import", (format_id, bytes))
+            .call_json_with_fuel(&mut runtime.store, "import", (format_id, bytes), fuel)
     }
 
     pub fn export(
@@ -814,9 +815,11 @@ impl PluginManager {
     ) -> Result<Vec<u8>, PluginError> {
         let plugin = self.find_active(plugin_id)?;
         let runtime = plugin.runtime.as_mut().expect("checked active");
+        let input_len = serde_json::to_vec(&collection).map(|v| v.len()).unwrap_or(0);
+        let fuel = crate::codec::data_call_fuel(input_len);
         runtime
             .handles
-            .call_json(&mut runtime.store, "export", (format_id, collection))
+            .call_json_with_fuel(&mut runtime.store, "export", (format_id, collection), fuel)
     }
 
     /// every language server declared by an active plugin, as (plugin id, server).

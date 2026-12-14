@@ -14,6 +14,19 @@ use wasmtime::{Instance, Memory, Store, TypedFunc};
 /// loops.
 const CALL_FUEL: u64 = 200_000_000;
 
+/// extra fuel granted per input byte for bulk data-conversion calls
+/// (`import`/`export`). Parsing a document inside wasm costs far more than a
+/// UI callback: the bytes arrive as a JSON number array, then get decoded
+/// again by the plugin's own parser (e.g. serde_yaml), so a ~140 KB OpenAPI
+/// YAML alone needs well over `CALL_FUEL`. Scaling by input size keeps big
+/// imports working while still bounding a runaway plugin.
+pub const DATA_FUEL_PER_BYTE: u64 = 20_000;
+
+/// fuel budget for an import/export call whose input is `input_len` bytes.
+pub fn data_call_fuel(input_len: usize) -> u64 {
+    CALL_FUEL.saturating_add((input_len as u64).saturating_mul(DATA_FUEL_PER_BYTE))
+}
+
 pub struct CallHandles {
     alloc: TypedFunc<u32, u32>,
     dealloc: TypedFunc<(u32, u32), ()>,
@@ -50,7 +63,19 @@ impl CallHandles {
         fn_name: &str,
         payload: In,
     ) -> Result<Out, PluginError> {
-        store.set_fuel(CALL_FUEL)?;
+        self.call_json_with_fuel(store, fn_name, payload, CALL_FUEL)
+    }
+
+    /// like `call_json`, but with an explicit fuel budget for calls that
+    /// legitimately do heavy work (see `data_call_fuel`).
+    pub fn call_json_with_fuel<In: Serialize, Out: DeserializeOwned>(
+        &self,
+        store: &mut Store<PluginState>,
+        fn_name: &str,
+        payload: In,
+        fuel: u64,
+    ) -> Result<Out, PluginError> {
+        store.set_fuel(fuel)?;
 
         let envelope = serde_json::json!({ "fn": fn_name, "payload": payload });
         let bytes = serde_json::to_vec(&envelope)?;
