@@ -27,6 +27,9 @@ pub enum AuthType {
     JwtBearer,
     OAuth1,
     OAuth2,
+    /// supplied by a plugin's auth provider (`RequestAuth::plugin_*`). not
+    /// in `ALL`/`PARENT`, since the picker lists each provider separately.
+    Plugin,
 }
 
 impl AuthType {
@@ -65,6 +68,7 @@ impl AuthType {
             Self::JwtBearer => "JWT Bearer",
             Self::OAuth1 => "OAuth 1.0",
             Self::OAuth2 => "OAuth 2.0",
+            Self::Plugin => "Plugin",
         }
     }
 }
@@ -252,6 +256,12 @@ pub struct RequestAuth {
     pub oauth2_client_secret: String,
     pub oauth2_scope: String,
     pub oauth2_client_auth: ClientAuthStyle,
+
+    /// `AuthType::Plugin`: the plugin and the auth provider it declared.
+    pub plugin_id: String,
+    pub plugin_provider: String,
+    /// the provider's field values, by field key, in the provider's order.
+    pub plugin_fields: Vec<(String, String)>,
 }
 
 impl Default for RequestAuth {
@@ -286,6 +296,9 @@ impl Default for RequestAuth {
             oauth2_client_secret: String::new(),
             oauth2_scope: String::new(),
             oauth2_client_auth: ClientAuthStyle::BasicAuthHeader,
+            plugin_id: String::new(),
+            plugin_provider: String::new(),
+            plugin_fields: Vec::new(),
         }
     }
 }
@@ -329,12 +342,19 @@ impl RequestAuth {
     /// a request. `method` is the HTTP verb (e.g. "GET"); `url` is the
     /// fully-resolved request URL (env vars already substituted, existing
     /// query params already present) - needed for OAuth 1.0 signing, which
-    /// signs over the method, URL, and params. The only failure case is a
-    /// malformed OAuth 1.0 URL or an invalid JWT payload.
+    /// signs over the method, URL, and params. The only failure cases are a
+    /// malformed OAuth 1.0 URL, an invalid JWT payload, and `AuthType::Plugin`,
+    /// which only the app (holding the plugin host) can apply.
     pub fn apply(&self, method: &str, url: &str) -> Result<AppliedAuth, String> {
         let mut applied = AppliedAuth::default();
         match self.auth_type {
             AuthType::Inherit | AuthType::NoAuth => {}
+            AuthType::Plugin => {
+                return Err(format!(
+                    "auth provider '{}' from plugin '{}' must be applied by the plugin host",
+                    self.plugin_provider, self.plugin_id
+                ));
+            }
             AuthType::Custom => {
                 let trimmed = self.custom_raw.trim();
                 if !trimmed.is_empty() {
@@ -956,5 +976,36 @@ mod tests {
         // (including space and '&') gets percent-encoded.
         assert_eq!(oauth1_percent_encode("abc123-._~"), "abc123-._~");
         assert_eq!(oauth1_percent_encode("a b&c"), "a%20b%26c");
+    }
+
+    #[test]
+    fn plugin_auth_round_trips_and_older_json_still_loads() {
+        let auth = RequestAuth {
+            auth_type: AuthType::Plugin,
+            plugin_id: "example".to_string(),
+            plugin_provider: "header-token".to_string(),
+            plugin_fields: vec![("token".to_string(), "{{token}}".to_string())],
+            ..Default::default()
+        };
+        let json = serde_json::to_string(&auth).unwrap();
+        assert_eq!(serde_json::from_str::<RequestAuth>(&json).unwrap(), auth);
+
+        // saved before plugin auth existed: no plugin_* keys at all
+        let old: RequestAuth =
+            serde_json::from_str(r#"{"auth_type":"Bearer","bearer_token":"t"}"#).unwrap();
+        assert_eq!(old.auth_type, AuthType::Bearer);
+        assert!(old.plugin_id.is_empty() && old.plugin_fields.is_empty());
+    }
+
+    #[test]
+    fn plugin_auth_cannot_be_applied_without_the_host() {
+        let auth = RequestAuth {
+            auth_type: AuthType::Plugin,
+            plugin_id: "example".to_string(),
+            plugin_provider: "header-token".to_string(),
+            ..Default::default()
+        };
+        let err = auth.apply("GET", "https://example.com").unwrap_err();
+        assert!(err.contains("plugin host"), "{err}");
     }
 }

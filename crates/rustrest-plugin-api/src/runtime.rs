@@ -10,6 +10,8 @@
 //! The host frees both buffers by calling `rustrest_dealloc` with the
 //! `(ptr, len)` pairs it was given.
 
+use crate::auth::AuthContext;
+use crate::codegen::{CodegenOptions, CodegenRequest};
 use crate::hooks::{RequestContext, ResponseContext, RightPanelContext};
 use crate::network::HttpResponseData;
 use crate::plugin::Plugin;
@@ -144,6 +146,22 @@ fn route<T: Plugin>(plugin: &mut T, input: &[u8]) -> Vec<u8> {
                 Err(bytes) => bytes,
             }
         }
+        "generate_code" => {
+            match decode_payload::<(String, CodegenRequest, CodegenOptions)>(envelope.payload) {
+                Ok((id, request, options)) => match plugin.generate_code(&id, request, options) {
+                    Ok(code) => encode_ok(&code),
+                    Err(e) => encode_err(&e),
+                },
+                Err(bytes) => bytes,
+            }
+        }
+        "apply_auth" => match decode_payload::<(String, AuthContext)>(envelope.payload) {
+            Ok((id, ctx)) => match plugin.apply_auth(&id, ctx) {
+                Ok(result) => encode_ok(&result),
+                Err(e) => encode_err(&e),
+            },
+            Err(bytes) => bytes,
+        },
         other => encode_err(&format!("unknown plugin call: {other}")),
     }
 }

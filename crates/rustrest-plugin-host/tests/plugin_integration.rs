@@ -264,3 +264,94 @@ fn panel_contains(node: &UiNode, needle: &str) -> bool {
         _ => false,
     }
 }
+
+#[test]
+fn example_plugin_generates_code_and_applies_auth() {
+    use rustrest_plugin_host::{AuthContext, CodegenBody, CodegenRequest};
+
+    if !example_wasm_path().is_file() {
+        eprintln!("skipping: example plugin not built; see file header for build instructions");
+        return;
+    }
+
+    let tmp = std::env::temp_dir().join(format!(
+        "rustrest-plugin-host-codegen-auth-test-{}",
+        std::process::id()
+    ));
+    let plugins_dir = tmp.join("plugins");
+    stage_plugin_dir(&plugins_dir.join("example"));
+    let mut manager = PluginManager::with_dirs(plugins_dir, tmp.join("plugins.json")).unwrap();
+    manager.load_all();
+
+    // code generator
+    let generators = manager.code_generators();
+    assert_eq!(generators.len(), 1);
+    assert_eq!(generators[0].0, "example");
+    assert_eq!(generators[0].1.id, "httpie");
+    assert_eq!(generators[0].1.options[0].key, "verbose");
+
+    let request = CodegenRequest {
+        method: "POST".to_string(),
+        url: "https://api.example.com/items".to_string(),
+        headers: vec![("Accept".to_string(), "application/json".to_string())],
+        cookies: Vec::new(),
+        body: CodegenBody::Raw("{\"a\":1}".to_string()),
+    };
+    let options = [("verbose".to_string(), true)].into_iter().collect();
+    let code = manager
+        .generate_code("example", "httpie", request.clone(), options)
+        .unwrap();
+    assert!(code.starts_with("http"), "{code}");
+    assert!(code.contains("--verbose"), "{code}");
+    assert!(code.contains("--raw '{\"a\":1}'"), "{code}");
+    assert!(code.contains("'Accept:application/json'"), "{code}");
+
+    let err = manager
+        .generate_code("example", "nope", request, Default::default())
+        .unwrap_err();
+    assert!(err.to_string().contains("unknown code generator"), "{err}");
+
+    // auth provider
+    let providers = manager.auth_providers();
+    assert_eq!(providers.len(), 1);
+    assert_eq!(providers[0].1.id, "header-token");
+    assert!(
+        providers[0]
+            .1
+            .fields
+            .iter()
+            .any(|f| f.key == "token" && f.secret)
+    );
+
+    let ctx = AuthContext {
+        method: "GET".to_string(),
+        url: "https://api.example.com".to_string(),
+        fields: [
+            ("header".to_string(), "X-Key".to_string()),
+            ("token".to_string(), "s3cret".to_string()),
+        ]
+        .into_iter()
+        .collect(),
+        ..Default::default()
+    };
+    let result = manager.apply_auth("example", "header-token", ctx).unwrap();
+    assert_eq!(
+        result.headers,
+        vec![("X-Key".to_string(), "s3cret".to_string())]
+    );
+
+    // an empty token is the plugin's error, surfaced to the caller
+    let err = manager
+        .apply_auth("example", "header-token", AuthContext::default())
+        .unwrap_err();
+    assert!(err.to_string().contains("enter a token"), "{err}");
+
+    // a provider the plugin never declared is rejected before any guest call
+    assert!(
+        manager
+            .apply_auth("example", "undeclared", AuthContext::default())
+            .is_err()
+    );
+
+    let _ = std::fs::remove_dir_all(&tmp);
+}

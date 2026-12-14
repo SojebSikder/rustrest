@@ -12,7 +12,7 @@ pub mod session;
 pub mod workspace;
 
 pub use auth::{
-    AuthLocation, AuthType, ClientAuthStyle, JwtAlgorithm, OAuth1SignatureMethod, OAuth2GrantType,
-    OAuth2TokenResponse, RequestAuth,
+    AppliedAuth, AuthLocation, AuthType, ClientAuthStyle, JwtAlgorithm, OAuth1SignatureMethod,
+    OAuth2GrantType, OAuth2TokenResponse, RequestAuth,
 };
 pub use common::{BodyType, FormDataRow, FormDataType, KeyValuePair};

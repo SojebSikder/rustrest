@@ -23,6 +23,8 @@
 //! rustrest_plugin_api::export_plugin!(MyPlugin);
 //! ```
 
+mod auth;
+mod codegen;
 mod hooks;
 #[cfg(target_arch = "wasm32")]
 mod host;
@@ -49,6 +51,8 @@ pub mod _internal {
 #[cfg(target_arch = "wasm32")]
 mod runtime;
 
+pub use auth::{AuthContext, AuthResult};
+pub use codegen::{CodegenBody, CodegenFormPart, CodegenFormValue, CodegenOptions, CodegenRequest};
 pub use hooks::{
     CollectionOperation, CollectionSummary, EnvSummary, GrpcMethodSummary, ProtocolLogEntry,
     ProtocolRequestContext, RequestContext, RequestPatch, RequestSummary, ResponseContext,
@@ -58,8 +62,9 @@ pub use hooks::{
 pub use host::log;
 pub use language_server::LanguageServerCommand;
 pub use manifest::{
-    CURRENT_SCHEMA_VERSION, Capability, CommandDef, FormatDef, LanguageServerDef, MenuItemDef,
-    PanelDef, PluginManifest, StatusBarItemDef,
+    AuthFieldDef, AuthProviderDef, CURRENT_SCHEMA_VERSION, Capability, CodeGeneratorDef,
+    CodegenOptionDef, CommandDef, FormatDef, LanguageServerDef, MenuItemDef, PanelDef,
+    PluginManifest, StatusBarItemDef,
 };
 #[cfg(target_arch = "wasm32")]
 pub use network::http_request;

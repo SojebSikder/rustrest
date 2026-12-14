@@ -62,6 +62,64 @@ pub struct LanguageServerDef {
     pub languages: Vec<String>,
 }
 
+/// A code-snippet target a plugin adds to the "Generate Code" dialog.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodeGeneratorDef {
+    /// stable id, unique within the plugin, passed back to `Plugin::generate_code`.
+    pub id: String,
+    /// shown in the language picker, e.g. `Python - requests`.
+    pub label: String,
+    /// a syntax-highlighting token (file extension or language name), e.g. `py`.
+    #[serde(default)]
+    pub syntax: String,
+    #[serde(default)]
+    pub options: Vec<CodegenOptionDef>,
+}
+
+/// a boolean setting a code generator exposes as a checkbox.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodegenOptionDef {
+    /// stable id, unique within its generator.
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub default: bool,
+}
+
+/// A custom authorization type a plugin adds to the Authorization tab.
+/// The host renders `fields` as a form, stores what the user typed with the
+/// request/collection, and calls `Plugin::apply_auth` when the request is sent.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthProviderDef {
+    /// stable id, unique within the plugin, passed back to `Plugin::apply_auth`.
+    pub id: String,
+    /// shown in the auth type picker, e.g. `AWS Signature`.
+    pub label: String,
+    /// shown above the fields.
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub fields: Vec<AuthFieldDef>,
+}
+
+/// one input in an auth provider's form.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AuthFieldDef {
+    /// stable id, the key in `AuthContext::fields`.
+    pub key: String,
+    pub label: String,
+    #[serde(default)]
+    pub placeholder: String,
+    /// initial value when the user picks this auth type.
+    #[serde(default)]
+    pub default: String,
+    /// masks the input, for passwords/secrets.
+    #[serde(default)]
+    pub secret: bool,
+}
+
 /// Declared once by `Plugin::manifest`; the host only ever calls into
 /// capabilities a plugin actually opted into.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -89,6 +147,10 @@ pub enum Capability {
     /// a language server the host launches (via `Plugin::language_server_command`)
     /// to power the script editors for the languages it declares.
     LanguageServer(LanguageServerDef),
+    /// a target in the "Generate Code" dialog, rendered by `Plugin::generate_code`.
+    CodeGenerator(CodeGeneratorDef),
+    /// an entry in the Authorization tab's type picker, applied by `Plugin::apply_auth`.
+    AuthProvider(AuthProviderDef),
 }
 
 /// manifest schema version

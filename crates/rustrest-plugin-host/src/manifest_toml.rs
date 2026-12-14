@@ -1,7 +1,7 @@
 use crate::error::PluginError;
 use rustrest_plugin_api::{
-    Capability, CommandDef, FormatDef, LanguageServerDef, MenuItemDef, PanelDef, PluginManifest,
-    StatusBarItemDef,
+    AuthProviderDef, Capability, CodeGeneratorDef, CommandDef, FormatDef, LanguageServerDef,
+    MenuItemDef, PanelDef, PluginManifest, StatusBarItemDef,
 };
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
@@ -52,6 +52,10 @@ struct TomlCapabilities {
     status_bar_items: Vec<StatusBarItemDef>,
     #[serde(default)]
     language_servers: Vec<LanguageServerDef>,
+    #[serde(default)]
+    code_generators: Vec<CodeGeneratorDef>,
+    #[serde(default)]
+    auth_providers: Vec<AuthProviderDef>,
 }
 
 pub fn parse(toml_source: &str) -> Result<PluginManifest, PluginError> {
@@ -98,6 +102,12 @@ pub fn parse(toml_source: &str) -> Result<PluginManifest, PluginError> {
 
     for server in raw.capabilities.language_servers {
         capabilities.push(Capability::LanguageServer(server));
+    }
+    for generator in raw.capabilities.code_generators {
+        capabilities.push(Capability::CodeGenerator(generator));
+    }
+    for provider in raw.capabilities.auth_providers {
+        capabilities.push(Capability::AuthProvider(provider));
     }
 
     Ok(PluginManifest {
@@ -202,5 +212,58 @@ repository = "https://github.com/catppuccin/zed"
         assert_eq!(manifest.id, "catppuccin");
         assert_eq!(manifest.author, "A <a@example.com>, B");
         assert!(manifest.capabilities.is_empty());
+    }
+
+    #[test]
+    fn parses_code_generators_and_auth_providers() {
+        let manifest = parse(
+            r#"
+id = "extras"
+name = "Extras"
+version = "0.1.0"
+author = "A"
+description = "codegen + auth"
+
+[[capabilities.code_generators]]
+id = "python-requests"
+label = "Python - requests"
+syntax = "py"
+
+[[capabilities.code_generators.options]]
+key = "timeout"
+label = "Add timeout"
+default = true
+
+[[capabilities.auth_providers]]
+id = "hmac"
+label = "HMAC Signature"
+
+[[capabilities.auth_providers.fields]]
+key = "secret"
+label = "Secret"
+secret = true
+"#,
+        )
+        .unwrap();
+        let generator = manifest
+            .capabilities
+            .iter()
+            .find_map(|c| match c {
+                Capability::CodeGenerator(g) => Some(g),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(generator.syntax, "py");
+        assert!(generator.options[0].default);
+        let provider = manifest
+            .capabilities
+            .iter()
+            .find_map(|c| match c {
+                Capability::AuthProvider(p) => Some(p),
+                _ => None,
+            })
+            .unwrap();
+        assert_eq!(provider.fields[0].key, "secret");
+        assert!(provider.fields[0].secret);
     }
 }

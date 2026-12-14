@@ -85,8 +85,46 @@ where
 {
     let tab_id = ctx.tab_id;
 
-    let type_picker = pick_list(ctx.auth_types, Some(form.auth_type), move |t| {
-        wrap_auth(AuthMessage::TypeChanged(t))
+    // built-in types, then one entry per plugin-provided auth type
+    let providers = crate::plugin_auth::providers();
+    let mut choices: Vec<AuthChoice> = ctx
+        .auth_types
+        .iter()
+        .copied()
+        .map(AuthChoice::Builtin)
+        .collect();
+    choices.extend(providers.iter().map(|p| AuthChoice::Plugin {
+        plugin_id: p.plugin_id.clone(),
+        provider_id: p.def.id.clone(),
+        label: p.def.label.clone(),
+    }));
+    let selected = if form.auth_type == AuthType::Plugin {
+        choices
+            .iter()
+            .find(|c| {
+                matches!(c, AuthChoice::Plugin { plugin_id, provider_id, .. }
+                    if *plugin_id == form.plugin_id && *provider_id == form.plugin_provider)
+            })
+            .cloned()
+            .unwrap_or_else(|| AuthChoice::Plugin {
+                plugin_id: form.plugin_id.clone(),
+                provider_id: form.plugin_provider.clone(),
+                label: format!("{} (unavailable)", form.plugin_provider),
+            })
+    } else {
+        AuthChoice::Builtin(form.auth_type)
+    };
+
+    let type_picker = pick_list(choices, Some(selected), move |choice| match choice {
+        AuthChoice::Builtin(t) => wrap_auth(AuthMessage::TypeChanged(t)),
+        AuthChoice::Plugin {
+            plugin_id,
+            provider_id,
+            ..
+        } => wrap_auth(AuthMessage::PluginProviderSelected {
+            plugin_id,
+            provider_id,
+        }),
     })
     .padding(8);
 
@@ -381,7 +419,75 @@ where
 
             col.into()
         }
+
+        AuthType::Plugin => {
+            let provider = providers
+                .into_iter()
+                .find(|p| p.plugin_id == form.plugin_id && p.def.id == form.plugin_provider);
+            match provider {
+                None => text(format!(
+                    "This auth type comes from the plugin '{}', which isn't installed or is \
+                     disabled. Install or enable it to send this request.",
+                    form.plugin_id
+                ))
+                .color(crate::theme::colors().text_muted)
+                .into(),
+                Some(provider) => {
+                    let mut col = column![].spacing(10);
+                    if !provider.def.description.trim().is_empty() {
+                        col = col.push(
+                            text(provider.def.description.clone())
+                                .size(11)
+                                .color(crate::theme::colors().text_muted),
+                        );
+                    }
+                    for field in provider.def.fields {
+                        let key = field.key.clone();
+                        let input = var_input(&field.placeholder, form.plugin_field(&field.key))
+                            .on_input(move |v| {
+                                wrap_auth(AuthMessage::PluginFieldChanged(key.clone(), v))
+                            })
+                            .secure(field.secret)
+                            .padding(8);
+                        col = col.push(
+                            row![
+                                text(field.label).size(12).width(Length::Fixed(LABEL_WIDTH)),
+                                input
+                            ]
+                            .spacing(10)
+                            .align_y(Alignment::Center),
+                        );
+                    }
+                    col.push(
+                        text(format!("Provided by the '{}' plugin.", provider.plugin_id))
+                            .size(11)
+                            .color(crate::theme::colors().text_muted),
+                    )
+                    .into()
+                }
+            }
+        }
     };
 
     content.push(fields).into()
+}
+
+/// an entry in the auth type picker: a built-in type, or a plugin's provider.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum AuthChoice {
+    Builtin(AuthType),
+    Plugin {
+        plugin_id: String,
+        provider_id: String,
+        label: String,
+    },
+}
+
+impl std::fmt::Display for AuthChoice {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Builtin(t) => write!(f, "{t}"),
+            Self::Plugin { label, .. } => f.write_str(label),
+        }
+    }
 }

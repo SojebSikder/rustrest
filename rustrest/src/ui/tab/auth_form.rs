@@ -47,6 +47,11 @@ pub struct AuthFormState {
     pub oauth2_client_auth: ClientAuthStyle,
     /// set while a "Get New Access Token" request is in flight.
     pub oauth2_fetching_token: bool,
+
+    /// `AuthType::Plugin`: see `RequestAuth::plugin_*`.
+    pub plugin_id: String,
+    pub plugin_provider: String,
+    pub plugin_fields: Vec<(String, String)>,
 }
 
 impl Default for AuthFormState {
@@ -83,6 +88,9 @@ impl Default for AuthFormState {
             oauth2_scope: core.oauth2_scope,
             oauth2_client_auth: core.oauth2_client_auth,
             oauth2_fetching_token: false,
+            plugin_id: core.plugin_id,
+            plugin_provider: core.plugin_provider,
+            plugin_fields: core.plugin_fields,
         }
     }
 }
@@ -121,6 +129,9 @@ impl AuthFormState {
             oauth2_client_secret: self.oauth2_client_secret.clone(),
             oauth2_scope: self.oauth2_scope.clone(),
             oauth2_client_auth: self.oauth2_client_auth,
+            plugin_id: self.plugin_id.clone(),
+            plugin_provider: self.plugin_provider.clone(),
+            plugin_fields: self.plugin_fields.clone(),
         }
     }
 
@@ -156,6 +167,18 @@ impl AuthFormState {
         self.oauth2_scope = auth.oauth2_scope.clone();
         self.oauth2_client_auth = auth.oauth2_client_auth;
         self.oauth2_fetching_token = false;
+        self.plugin_id = auth.plugin_id.clone();
+        self.plugin_provider = auth.plugin_provider.clone();
+        self.plugin_fields = auth.plugin_fields.clone();
+    }
+
+    /// the value of plugin auth field `key`, or `""` if it's unset.
+    pub fn plugin_field(&self, key: &str) -> &str {
+        self.plugin_fields
+            .iter()
+            .find(|(k, _)| k == key)
+            .map(|(_, v)| v.as_str())
+            .unwrap_or("")
     }
 
     pub fn update(&mut self, msg: AuthMessage) {
@@ -196,6 +219,28 @@ impl AuthFormState {
             AuthMessage::OAuth2ClientSecretChanged(v) => self.oauth2_client_secret = v,
             AuthMessage::OAuth2ScopeChanged(v) => self.oauth2_scope = v,
             AuthMessage::OAuth2ClientAuthChanged(v) => self.oauth2_client_auth = v,
+
+            AuthMessage::PluginProviderSelected {
+                plugin_id,
+                provider_id,
+            } => {
+                let same = self.plugin_id == plugin_id && self.plugin_provider == provider_id;
+                self.auth_type = AuthType::Plugin;
+                if !same {
+                    // a different provider has different fields; start from its defaults
+                    self.plugin_fields = crate::plugin_auth::find(&plugin_id, &provider_id)
+                        .map(|p| p.default_fields())
+                        .unwrap_or_default();
+                    self.plugin_id = plugin_id;
+                    self.plugin_provider = provider_id;
+                }
+            }
+            AuthMessage::PluginFieldChanged(key, value) => {
+                match self.plugin_fields.iter_mut().find(|(k, _)| *k == key) {
+                    Some(field) => field.1 = value,
+                    None => self.plugin_fields.push((key, value)),
+                }
+            }
 
             // both intercepted at the app level (workbench::active_tab_message)
             // before reaching here - the former needs to spawn a network

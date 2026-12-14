@@ -5,9 +5,10 @@ use crate::manifest_toml::{self, THEMES_DIR_NAME, WASM_FILE_NAME};
 use crate::network::{NetworkEvent, NetworkTable};
 use crate::process::{ProcessEvent, ProcessTable};
 use rustrest_plugin_api::{
-    Capability, CommandDef, FormatDef, LanguageServerCommand, LanguageServerDef, MenuItemDef,
-    PanelDef, PluginManifest, RequestContext, ResponseContext, RightPanelAction, RightPanelContext,
-    StatusBarItemDef, UiEvent, UiNode,
+    AuthContext, AuthProviderDef, AuthResult, Capability, CodeGeneratorDef, CodegenBody,
+    CodegenFormValue, CodegenOptions, CodegenRequest, CommandDef, FormatDef, LanguageServerCommand,
+    LanguageServerDef, MenuItemDef, PanelDef, PluginManifest, RequestContext, ResponseContext,
+    RightPanelAction, RightPanelContext, StatusBarItemDef, UiEvent, UiNode,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
@@ -815,11 +816,16 @@ impl PluginManager {
     ) -> Result<Vec<u8>, PluginError> {
         let plugin = self.find_active(plugin_id)?;
         let runtime = plugin.runtime.as_mut().expect("checked active");
-        let input_len = serde_json::to_vec(&collection).map(|v| v.len()).unwrap_or(0);
+        let input_len = serde_json::to_vec(&collection)
+            .map(|v| v.len())
+            .unwrap_or(0);
         let fuel = crate::codec::data_call_fuel(input_len);
-        runtime
-            .handles
-            .call_json_with_fuel(&mut runtime.store, "export", (format_id, collection), fuel)
+        runtime.handles.call_json_with_fuel(
+            &mut runtime.store,
+            "export",
+            (format_id, collection),
+            fuel,
+        )
     }
 
     /// every language server declared by an active plugin, as (plugin id, server).
@@ -862,6 +868,85 @@ impl PluginManager {
             &mut runtime.store,
             "language_server_initialization_options",
             server_id,
+        )
+    }
+
+    /// every code generator declared by an active plugin, as (plugin id, generator).
+    pub fn code_generators(&self) -> Vec<(String, CodeGeneratorDef)> {
+        let mut out = Vec::new();
+        for plugin in self.plugins.iter().filter(|p| p.is_active()) {
+            let Some(manifest) = &plugin.manifest else {
+                continue;
+            };
+            for cap in &manifest.capabilities {
+                if let Capability::CodeGenerator(generator) = cap {
+                    out.push((plugin.id().to_string(), generator.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    pub fn generate_code(
+        &mut self,
+        plugin_id: &str,
+        generator_id: &str,
+        request: CodegenRequest,
+        options: CodegenOptions,
+    ) -> Result<String, PluginError> {
+        let plugin = self.find_active(plugin_id)?;
+        let runtime = plugin.runtime.as_mut().expect("checked active");
+        let fuel = crate::codec::data_call_fuel(request_size(&request));
+        runtime.handles.call_json_with_fuel(
+            &mut runtime.store,
+            "generate_code",
+            (generator_id, request, options),
+            fuel,
+        )
+    }
+
+    /// every auth provider declared by an active plugin, as (plugin id, provider).
+    pub fn auth_providers(&self) -> Vec<(String, AuthProviderDef)> {
+        let mut out = Vec::new();
+        for plugin in self.plugins.iter().filter(|p| p.is_active()) {
+            let Some(manifest) = &plugin.manifest else {
+                continue;
+            };
+            for cap in &manifest.capabilities {
+                if let Capability::AuthProvider(provider) = cap {
+                    out.push((plugin.id().to_string(), provider.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// asks the plugin which headers/query params authorize this request.
+    /// Fails if the plugin isn't active or doesn't declare `provider_id`.
+    pub fn apply_auth(
+        &mut self,
+        plugin_id: &str,
+        provider_id: &str,
+        ctx: AuthContext,
+    ) -> Result<AuthResult, PluginError> {
+        let declared = self
+            .plugins
+            .iter()
+            .filter(|p| p.is_active() && p.id() == plugin_id)
+            .filter_map(|p| p.manifest.as_ref())
+            .flat_map(|m| &m.capabilities)
+            .any(|c| matches!(c, Capability::AuthProvider(p) if p.id == provider_id));
+        if !declared {
+            return Err(PluginError::NotFound(format!("{plugin_id}/{provider_id}")));
+        }
+        let plugin = self.find_active(plugin_id)?;
+        let runtime = plugin.runtime.as_mut().expect("checked active");
+        let fuel = crate::codec::data_call_fuel(ctx.body.len() + ctx.url.len());
+        runtime.handles.call_json_with_fuel(
+            &mut runtime.store,
+            "apply_auth",
+            (provider_id, ctx),
+            fuel,
         )
     }
 
@@ -915,6 +1000,26 @@ impl PluginManager {
         }
         ctx
     }
+}
+
+/// rough payload size of a codegen request, for its fuel budget.
+fn request_size(request: &CodegenRequest) -> usize {
+    let pairs = |p: &[(String, String)]| p.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>();
+    let body = match &request.body {
+        CodegenBody::None => 0,
+        CodegenBody::Raw(s) | CodegenBody::Binary(s) => s.len(),
+        CodegenBody::UrlEncoded(p) => pairs(p),
+        CodegenBody::FormData(parts) => parts
+            .iter()
+            .map(|p| {
+                p.name.len()
+                    + match &p.value {
+                        CodegenFormValue::Text(s) | CodegenFormValue::File(s) => s.len(),
+                    }
+            })
+            .sum(),
+    };
+    request.url.len() + pairs(&request.headers) + pairs(&request.cookies) + body
 }
 
 fn log_hook_error(

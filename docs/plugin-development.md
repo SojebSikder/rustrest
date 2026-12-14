@@ -21,6 +21,8 @@ This guide covers the fundamentals of Rustrest plugin development.
 - [Picking files from disk](#picking-files-from-disk)
 - [The `ExternalProcess` capability](#the-externalprocess-capability)
 - [Language servers](#language-servers)
+- [Code generators](#code-generators)
+- [Custom auth types](#custom-auth-types)
 - [Logging and debugging](#logging-and-debugging)
 - [Publishing to the plugin gallery](#publishing-to-the-plugin-gallery)
 - [Publishing checklist](#publishing-checklist)
@@ -245,6 +247,29 @@ id = "insomnia-v4"
 title = "Insomnia v4 (JSON)"
 extensions = ["json"]
 
+[[capabilities.code_generators]]  # a target in the "Generate Code" dialog, routed to `generate_code`
+id = "httpie"
+label = "HTTPie"
+syntax = "sh"                # highlighting token: a file extension or language name
+
+[[capabilities.code_generators.options]]  # optional checkboxes, passed back as `options`
+key = "verbose"
+label = "Verbose"
+description = "Add --verbose"   # optional tooltip
+default = false
+
+[[capabilities.auth_providers]]  # an entry in the Authorization tab's type picker, routed to `apply_auth`
+id = "header-token"
+label = "Header Token"
+description = "Sends the token in a header of your choice."   # optional, shown above the fields
+
+[[capabilities.auth_providers.fields]]  # one input per field, saved with the request/collection
+key = "token"
+label = "Token"
+placeholder = "your token"  # optional
+default = ""                # optional initial value
+secret = true               # optional, masks the input
+
 [[capabilities.status_bar_items]]  # entries in the bottom status bar
 id = "say-hello"
 label = "Example: Say Hello"
@@ -278,6 +303,8 @@ Every table under `[capabilities]` is optional - only declare what you use. The 
 | `on_download_finished(handle, result)`                                                | `external_process`                         | A `process::download_archive` finished; `result` lists the extracted files.                 |
 | `language_server_command(server_id) -> Result<Option<LanguageServerCommand>, String>` | `language_servers`                         | How to launch the server; `Ok(None)` while it's still installing (the host asks again).     |
 | `language_server_initialization_options(server_id) -> Option<Value>`                  | `language_servers`                         | `initializationOptions`, also used to answer `workspace/configuration`.                     |
+| `generate_code(generator_id, request, options) -> Result<String, String>`             | `code_generators`                          | Render the compiled request as a snippet for your target.                                   |
+| `apply_auth(provider_id, ctx) -> Result<AuthResult, String>`                          | `auth_providers`                           | Return the headers/query params that authorize the request.                                 |
 
 `RequestContext`/`ResponseContext` mirror the shape of Rustrest's built-in `pm.*` pre-request/test scripting context, so behavior is consistent between the two mechanisms.
 
@@ -648,6 +675,63 @@ What the host's client does:
 - Restarts a crashed server up to 3 times. "Restart Language Server" in the command palette relaunches it. Its stderr and log messages show up in the console.
 
 `Ok(None)` means "not ready yet" and is asked again about once a second; an `Err` is logged to the console and retried after 30 seconds. If several plugins declare a server for the same language, the first active one is used. `rustrest-plugin-js-lsp` is a complete example: it finds or downloads the Rust `rustrest-js-lsp` server and returns its path.
+
+## Code generators
+
+A code generator adds a target to the **Generate Code** dialog, listed after the built-in ones. The host compiles the request exactly as it does for that dialog's built-in targets (variables resolved unless the user unticks "Resolve variables", auth applied, form-data `Content-Type` removed, no body on GET/HEAD) and hands you a `CodegenRequest`:
+
+```rust
+use rustrest_plugin_api::{CodegenBody, CodegenOptions, CodegenRequest, Plugin};
+
+impl Plugin for MyPlugin {
+    fn generate_code(
+        &mut self,
+        generator_id: &str,
+        request: CodegenRequest,
+        options: CodegenOptions, // option key -> checked; every declared option is present
+    ) -> Result<String, String> {
+        let verbose = options.get("verbose").copied().unwrap_or(false);
+        let mut out = format!("http {} '{}'", request.method, request.url);
+        for (name, value) in &request.headers {
+            out.push_str(&format!(" '{name}:{value}'"));
+        }
+        if let CodegenBody::Raw(body) = &request.body {
+            out.push_str(&format!(" --raw '{body}'"));
+        }
+        Ok(out)
+    }
+}
+```
+
+`body` is one of `None`, `Raw(text)`, `UrlEncoded(pairs)`, `FormData(parts)` (each part a `Text` value or a `File` path) or `Binary(path)`. The dialog calls `generate_code` again on every option toggle, so keep it fast and side-effect free. An `Err` is shown in place of the snippet.
+
+## Custom auth types
+
+An auth provider adds an entry to the Authorization tab's type picker, on requests and on collections. The host renders the declared `fields` as a form and saves the values with the request (or collection) like any other auth setting, so they're exported, synced and committed along with it. Use `{{variables}}` in a field to keep secrets out of the collection.
+
+When the request is sent, or code is generated for it, the host calls `apply_auth` with the field values (variables already substituted) and the request as it stands at that point. Anything you return is appended:
+
+```rust
+use rustrest_plugin_api::{AuthContext, AuthResult, Plugin};
+
+impl Plugin for MyPlugin {
+    fn apply_auth(&mut self, provider_id: &str, ctx: AuthContext) -> Result<AuthResult, String> {
+        let token = ctx.field("token");
+        if token.is_empty() {
+            return Err("enter a token".to_string()); // aborts the send, shown as a toast
+        }
+        Ok(AuthResult::default()
+            .header("Authorization", format!("Token {token}"))
+            .query_param("client", "rustrest"))
+    }
+}
+```
+
+`AuthContext` carries `method`, the fully resolved `url`, the `headers` so far, the raw `body` (empty for form-data and binary bodies) and `fields`, so a provider can sign over the request. It runs after auth inheritance is resolved, before pre-request scripts' header overrides and `request_hooks` plugins.
+
+`apply_auth` runs synchronously on every send, so it can't wait on an `http_request`. If your scheme needs a token from a server, fetch it ahead of time (from a command or panel, say), keep it in your plugin's storage (`storage_write`, which needs `external_process`), and read it back in `apply_auth`.
+
+If the plugin is disabled or uninstalled, requests that use its auth type keep their saved settings, but the Authorization tab says the plugin is missing and sending fails until it's back.
 
 ## Logging and debugging
 
