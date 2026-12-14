@@ -8,7 +8,7 @@ Rustrest is an open-source, cross-platform native API testing platform written i
 
 Rustrest is native, with fastest boot times. It consumes less memory and CPU resources than any other API testing platform out there.
 
-Rustrest stores your collections directly on your local filesystem. It supports Postman compatible JSON collections. And supports many other formats using Rustrest's plugins.
+Rustrest provides storage and collboration via Local, Git And Cloud. It supports Postman compatible JSON collections. And supports many other formats using Rustrest's plugins.
 You can use Git or any version control system to manage your collections.
 
 [Download Rustrest](https://github.com/SojebSikder/rustrest/releases)
@@ -33,6 +33,7 @@ Modern API clients like Postman or Insomnia carry massive resource overhead. Rus
 - **Local Vault**: Local storage for collections and other resources
 - **Git-native**: Collaborate via Git or any other version control system
 - **Self-hosted Cloud**: Self-hosted cloud for team collaboration
+- **Docs Publishing**: Docs generation and publishing for your APIs
 - **Postman Compatible**: Import Postman collections, environments and scripts
 - **Remote Development over SSH**: Remote development using SSH for accessing collections on remote servers.
 - **AI Agent**: AI agent for AI backed API testing, can be installed as plugin, No AI bloat.
@@ -59,7 +60,7 @@ rustrest
 You can pin a specific version or change the install directory via environment variables:
 
 ```bash
-VERSION=v0.2.5 INSTALL_DIR="$HOME/bin" curl --proto '=https' --tlsv1.2 -LsSf https://raw.githubusercontent.com/SojebSikder/rustrest/main/install.sh | sh
+VERSION=v0.2.6 INSTALL_DIR="$HOME/bin" curl --proto '=https' --tlsv1.2 -LsSf https://raw.githubusercontent.com/SojebSikder/rustrest/main/install.sh | sh
 ```
 
 To uninstall, run the uninstall script (add `PURGE=1` to also delete workspaces, sessions and plugins):
