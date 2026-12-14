@@ -814,6 +814,7 @@ impl Tab {
         env: &Option<Environment>,
         collection_vars: Option<&[KeyValuePair]>, // fallback variables parsed from the Postman Collection
         collection_auth: Option<&rustrest_core::RequestAuth>, // used when this request inherits auth
+        plugins: &mut rustrest_plugin_host::PluginManager,    // applies plugin-provided auth types
     ) -> Result<
         (
             String,                // URL
@@ -931,10 +932,27 @@ impl Tab {
             oauth2_client_secret: resolve(&auth_form.oauth2_client_secret),
             oauth2_scope: resolve(&auth_form.oauth2_scope),
             oauth2_token_url: resolve(&auth_form.oauth2_token_url),
+            plugin_fields: auth_form
+                .plugin_fields
+                .iter()
+                .map(|(k, v)| (k.clone(), resolve(v)))
+                .collect(),
             ..auth_form
         };
 
-        let applied = resolved_auth.apply(&self.method.to_string(), &resolved_url)?;
+        let method = self.method.to_string();
+        let applied = if resolved_auth.auth_type == rustrest_core::AuthType::Plugin {
+            crate::plugin_auth::apply(
+                plugins,
+                &resolved_auth,
+                &method,
+                &resolved_url,
+                &resolved_headers,
+                &resolved_body,
+            )?
+        } else {
+            resolved_auth.apply(&method, &resolved_url)?
+        };
         resolved_headers.extend(applied.headers);
         if !applied.query_params.is_empty() {
             resolved_url = append_query_params(&resolved_url, &applied.query_params);

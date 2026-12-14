@@ -2046,6 +2046,7 @@ fn update_inner(app: &mut Rustrest, message: Message) -> Task<Message> {
         Message::StartupPluginsLoaded(prepared) => {
             app.status_bar.clear("startup-plugins");
             app.plugins.plugin_manager.finish_load_all(prepared);
+            crate::plugin_auth::sync(&app.plugins.plugin_manager);
             Task::batch(
                 app.plugins
                     .plugin_manager

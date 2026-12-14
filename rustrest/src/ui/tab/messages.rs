@@ -56,6 +56,14 @@ pub enum AuthMessage {
     /// the client-credentials token exchange resolved; also intercepted at
     /// the app level so a toast can report success/failure.
     OAuth2TokenFetched(Result<String, String>),
+
+    /// picked a plugin-provided auth type in the type picker.
+    PluginProviderSelected {
+        plugin_id: String,
+        provider_id: String,
+    },
+    /// (field key, new value) for the selected plugin auth type.
+    PluginFieldChanged(String, String),
 }
 
 /// identifies which per-row "Value" editor a `ValueEditorAction` targets.

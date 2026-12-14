@@ -2,7 +2,7 @@ id = "example"
 name = "Example Plugin"
 version = "0.1.0"
 author = "Rustrest"
-description = "Demonstrates a request hook, a command, a sidebar panel, a right panel, a status bar item, and spawning an external process."
+description = "Demonstrates a request hook, a command, a sidebar panel, a right panel, a status bar item, a code generator, an auth provider, and spawning an external process."
 schema_version = 1
 
 [capabilities]
@@ -26,3 +26,31 @@ title = "Example"
 id = "say-hello"
 label = "Example: Say Hello"
 command_id = "say-hello"
+
+[[capabilities.code_generators]]
+id = "httpie"
+label = "HTTPie (example plugin)"
+syntax = "sh"
+
+[[capabilities.code_generators.options]]
+key = "verbose"
+label = "Verbose"
+description = "Add --verbose to print the request as well as the response"
+default = false
+
+[[capabilities.auth_providers]]
+id = "header-token"
+label = "Header Token (example plugin)"
+description = "Sends the token in a header of your choice."
+
+[[capabilities.auth_providers.fields]]
+key = "header"
+label = "Header Name"
+placeholder = "X-Api-Token"
+default = "X-Api-Token"
+
+[[capabilities.auth_providers.fields]]
+key = "token"
+label = "Token"
+placeholder = "your token"
+secret = true

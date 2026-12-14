@@ -15,8 +15,8 @@
 //! name must match the `id` declared in `plugin.toml`, here `"example"`).
 
 use rustrest_plugin_api::{
-    Plugin, Process, ProcessStream, RequestContext, RightPanelAction, RightPanelContext, UiEvent,
-    UiNode,
+    AuthContext, AuthResult, CodegenBody, CodegenFormValue, CodegenOptions, CodegenRequest, Plugin,
+    Process, ProcessStream, RequestContext, RightPanelAction, RightPanelContext, UiEvent, UiNode,
 };
 
 #[derive(Default)]
@@ -182,6 +182,85 @@ impl Plugin for ExamplePlugin {
         }
         RightPanelAction::UpdateUi(self.render_right_panel_tree(&ctx))
     }
+
+    fn generate_code(
+        &mut self,
+        generator_id: &str,
+        request: CodegenRequest,
+        options: CodegenOptions,
+    ) -> Result<String, String> {
+        match generator_id {
+            "httpie" => Ok(httpie(&request, &options)),
+            other => Err(format!("unknown code generator: {other}")),
+        }
+    }
+
+    fn apply_auth(&mut self, provider_id: &str, ctx: AuthContext) -> Result<AuthResult, String> {
+        match provider_id {
+            "header-token" => {
+                let token = ctx.field("token").trim();
+                if token.is_empty() {
+                    return Err("enter a token".to_string());
+                }
+                let header = match ctx.field("header").trim() {
+                    "" => "X-Api-Token",
+                    name => name,
+                };
+                Ok(AuthResult::default().header(header, token))
+            }
+            other => Err(format!("unknown auth provider: {other}")),
+        }
+    }
+}
+
+/// renders `request` as an HTTPie command line.
+fn httpie(request: &CodegenRequest, options: &CodegenOptions) -> String {
+    let mut args = vec!["http".to_string()];
+    if options.get("verbose").copied().unwrap_or(false) {
+        args.push("--verbose".to_string());
+    }
+    match &request.body {
+        CodegenBody::UrlEncoded(_) => args.push("--form".to_string()),
+        CodegenBody::FormData(_) => args.push("--multipart".to_string()),
+        CodegenBody::Raw(body) => args.push(format!("--raw {}", quote(body))),
+        CodegenBody::None | CodegenBody::Binary(_) => {}
+    }
+    args.push(request.method.clone());
+    args.push(quote(&request.url));
+    for (name, value) in &request.headers {
+        args.push(quote(&format!("{name}:{value}")));
+    }
+    if !request.cookies.is_empty() {
+        let cookies: Vec<String> = request
+            .cookies
+            .iter()
+            .map(|(k, v)| format!("{k}={v}"))
+            .collect();
+        args.push(quote(&format!("Cookie:{}", cookies.join("; "))));
+    }
+    match &request.body {
+        CodegenBody::UrlEncoded(pairs) => {
+            for (k, v) in pairs {
+                args.push(quote(&format!("{k}={v}")));
+            }
+        }
+        CodegenBody::FormData(parts) => {
+            for part in parts {
+                args.push(match &part.value {
+                    CodegenFormValue::Text(v) => quote(&format!("{}={v}", part.name)),
+                    CodegenFormValue::File(path) => quote(&format!("{}@{path}", part.name)),
+                });
+            }
+        }
+        CodegenBody::Binary(path) => args.push(format!("< {}", quote(path))),
+        CodegenBody::Raw(_) | CodegenBody::None => {}
+    }
+    args.join(" \\\n  ")
+}
+
+/// single-quotes `s` for a POSIX shell.
+fn quote(s: &str) -> String {
+    format!("'{}'", s.replace('\'', r"'\''"))
 }
 
 impl ExamplePlugin {

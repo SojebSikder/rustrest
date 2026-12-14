@@ -396,7 +396,15 @@ impl DocWriter {
             .as_ref()
             .filter(|a| a.auth_type != crate::AuthType::NoAuth)
         {
-            let _ = writeln!(out, "**Authorization:** {}\n", auth.auth_type.label());
+            if auth.auth_type == crate::AuthType::Plugin {
+                let _ = writeln!(
+                    out,
+                    "**Authorization:** {} (plugin `{}`)\n",
+                    auth.plugin_provider, auth.plugin_id
+                );
+            } else {
+                let _ = writeln!(out, "**Authorization:** {}\n", auth.auth_type.label());
+            }
         }
 
         let headers = match &node.protocol_request {

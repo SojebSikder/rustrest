@@ -7,6 +7,7 @@ mod collection;
 mod collection_adapter;
 mod http_client;
 mod message;
+mod plugin_auth;
 mod plugin_gallery;
 mod remote_agent;
 mod script_engine;

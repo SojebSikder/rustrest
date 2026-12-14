@@ -107,6 +107,8 @@ Every method has a no-op default - only override what your declared capabilities
 | `on_download_finished(handle, result)` | `external_process` | A `process::download_archive` finished; `result` lists the extracted files. |
 | `language_server_command(server_id)` | `language_servers` | How to launch a declared language server; `Ok(None)` while it's still installing. |
 | `language_server_initialization_options(server_id)` | `language_servers` | `initializationOptions` (also the `workspace/configuration` answer). |
+| `generate_code(generator_id, request, options) -> Result<String, String>` | `code_generators` | Render the compiled request as a snippet in the "Generate Code" dialog. |
+| `apply_auth(provider_id, ctx) -> Result<AuthResult, String>` | `auth_providers` | Return the headers/query params that authorize a request using your auth type. |
 
 `RequestContext`/`ResponseContext` mirror the shape of Rustrest's built-in `pm.*` pre-request/test scripting context, so behavior stays consistent between the two mechanisms.
 
@@ -117,6 +119,14 @@ Declaring `external_process = true` in `plugin.toml` unlocks the [`process`] mod
 ## The `language_servers` capability
 
 Zed-style language servers for the pre-request / post-response script editors: the plugin declares a server (id, name, languages) in `plugin.toml` and returns how to launch it from `Plugin::language_server_command` (e.g. after locating or downloading the binary). The host runs it and its own LSP client provides completions, hover and diagnostics - the plugin never speaks LSP itself.
+
+## The `code_generators` capability
+
+Adds targets to the "Generate Code" dialog, next to the built-in ones. Each declares an id, a label, a syntax-highlighting token and optional boolean `options`; the host hands `Plugin::generate_code` the compiled request (a `CodegenRequest`) and the user's option choices, and shows the returned string.
+
+## The `auth_providers` capability
+
+Adds custom auth types to the Authorization tab of requests and collections. Each declares the `fields` the user fills in (text or `secret`); the host renders and saves them, and on every send calls `Plugin::apply_auth` with the resolved field values and the request (`AuthContext`). The returned `AuthResult` headers/query params are added to the request; an `Err` stops the send.
 
 ## The `right_panel` capability
 

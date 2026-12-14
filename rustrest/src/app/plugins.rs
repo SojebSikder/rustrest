@@ -639,6 +639,7 @@ pub fn open_manager_pressed(app: &mut Rustrest) -> Task<Message> {
 
 pub fn toggle_enabled(app: &mut Rustrest, plugin_id: String, enabled: bool) -> Task<Message> {
     app.plugins.plugin_manager.set_enabled(&plugin_id, enabled);
+    crate::plugin_auth::sync(&app.plugins.plugin_manager);
     // extension's themes come and go with it
     super::theme::reload(app);
     Task::none()
@@ -710,6 +711,7 @@ pub fn install_prepared(app: &mut Rustrest, result: PrepareResult) -> Task<Messa
             {
                 Ok(id) => {
                     super::theme::reload(app);
+                    crate::plugin_auth::sync(&app.plugins.plugin_manager);
                     Task::done(Message::ShowToast(
                         format!("Plugin '{id}' installed successfully"),
                         ToastStatus::Success,
@@ -772,6 +774,7 @@ pub fn uninstall_finished(
     let task = match result {
         Ok(()) => {
             app.plugins.plugin_manager.drop_plugin(&plugin_id);
+            crate::plugin_auth::sync(&app.plugins.plugin_manager);
             super::theme::reload(app);
             Task::done(Message::ShowToast(
                 format!("Plugin '{plugin_id}' uninstalled"),

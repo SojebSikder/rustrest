@@ -55,6 +55,8 @@ fn capability_label(capability: &Capability) -> &'static str {
         Capability::StatusBarItem(_) => "Status Bar Item",
         Capability::ExternalProcess => "External Process",
         Capability::LanguageServer(_) => "Language Server",
+        Capability::CodeGenerator(_) => "Code Generator",
+        Capability::AuthProvider(_) => "Auth Provider",
     }
 }
 

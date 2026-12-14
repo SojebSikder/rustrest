@@ -5,34 +5,84 @@ use crate::message::Message;
 use crate::ui::modal::{card, muted_text_color};
 use crate::ui::tooltip::with_tooltip;
 use iced::widget::tooltip::Position;
-use iced::widget::{button, checkbox, column, container, pick_list, row, text, text_editor};
+use iced::widget::{Space, button, checkbox, column, container, pick_list, row, text, text_editor};
 use iced::{Alignment, Element, Font, Length, Theme};
-use rustrest_core::codegen::{self, CodeGenerator, CodegenRequest, OptionValues};
+use rustrest_core::codegen::{self, CodeGenerator, CodegenRequest};
 use std::collections::HashMap;
 
 #[derive(Debug, Clone)]
 pub enum CodegenMessage {
     LanguageSelected(Language),
-    OptionToggled(&'static str, bool),
+    /// (option key, checked)
+    OptionToggled(String, bool),
     ResolveVariablesToggled(bool),
     EditorAction(text_editor::Action),
     Copy,
     Close,
 }
 
+/// identifies a generator: one built into `rustrest_core::codegen`, or one
+/// an active plugin declared via `Capability::CodeGenerator`.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum GeneratorKey {
+    Builtin(&'static str),
+    Plugin {
+        plugin_id: String,
+        generator_id: String,
+    },
+}
+
+#[derive(Debug, Clone)]
+pub struct GeneratorOptionInfo {
+    pub key: String,
+    pub label: String,
+    pub description: String,
+    pub default: bool,
+}
+
+/// a generator as the modal shows it, whichever kind it is.
+#[derive(Debug, Clone)]
+pub struct GeneratorInfo {
+    pub key: GeneratorKey,
+    pub label: String,
+    /// syntax-highlighting token, e.g. `sh`.
+    pub syntax: String,
+    pub options: Vec<GeneratorOptionInfo>,
+}
+
+impl GeneratorInfo {
+    pub fn builtin(generator: &'static dyn CodeGenerator) -> Self {
+        Self {
+            key: GeneratorKey::Builtin(generator.id()),
+            label: generator.label().to_string(),
+            syntax: generator.syntax().to_string(),
+            options: generator
+                .options()
+                .iter()
+                .map(|o| GeneratorOptionInfo {
+                    key: o.key.to_string(),
+                    label: o.label.to_string(),
+                    description: o.description.to_string(),
+                    default: o.default,
+                })
+                .collect(),
+        }
+    }
+}
+
 /// the user's picks, kept across opens for the session.
 #[derive(Debug, Clone)]
 pub struct CodegenPrefs {
-    pub generator_id: &'static str,
+    pub generator: GeneratorKey,
     pub resolve_variables: bool,
-    /// per generator id
-    pub options: HashMap<&'static str, OptionValues>,
+    /// option key -> checked, per generator
+    pub options: HashMap<GeneratorKey, HashMap<String, bool>>,
 }
 
 impl Default for CodegenPrefs {
     fn default() -> Self {
         Self {
-            generator_id: codegen::generators()[0].id(),
+            generator: GeneratorKey::Builtin(codegen::generators()[0].id()),
             resolve_variables: true,
             options: HashMap::new(),
         }
@@ -40,15 +90,17 @@ impl Default for CodegenPrefs {
 }
 
 impl CodegenPrefs {
-    pub fn generator(&self) -> &'static dyn CodeGenerator {
-        codegen::find(self.generator_id).unwrap_or(codegen::generators()[0])
-    }
-
-    pub fn option_values(&self) -> OptionValues {
-        self.options
-            .get(self.generator_id)
-            .cloned()
-            .unwrap_or_default()
+    /// every option `generator` declares, set to the user's pick or its default.
+    pub fn option_values(&self, generator: &GeneratorInfo) -> HashMap<String, bool> {
+        let picked = self.options.get(&generator.key);
+        generator
+            .options
+            .iter()
+            .map(|o| {
+                let value = picked.and_then(|p| p.get(&o.key)).copied();
+                (o.key.clone(), value.unwrap_or(o.default))
+            })
+            .collect()
     }
 }
 
@@ -58,28 +110,26 @@ pub struct CodegenModalState {
     pub resolved: Result<CodegenRequest, String>,
     /// with `{{var}}` placeholders left as typed.
     pub unresolved: Result<CodegenRequest, String>,
+    /// built-in generators, then plugin ones, as of when the modal opened.
+    pub generators: Vec<GeneratorInfo>,
+    /// the snippet for the current prefs, or why there isn't one. Cached,
+    /// since a plugin generator can only run from `update`.
+    pub snippet: Result<String, String>,
     /// read-only editor holding the generated snippet, so it can be selected.
     pub code: text_editor::Content,
 }
 
 impl CodegenModalState {
-    pub fn new(
-        request_name: String,
-        resolved: Result<CodegenRequest, String>,
-        unresolved: Result<CodegenRequest, String>,
-        prefs: &CodegenPrefs,
-    ) -> Self {
-        let mut state = Self {
-            request_name,
-            resolved,
-            unresolved,
-            code: text_editor::Content::new(),
-        };
-        state.regenerate(prefs);
-        state
+    /// the generator the prefs pick, falling back to the first one if it's
+    /// gone (e.g. its plugin was disabled).
+    pub fn generator(&self, prefs: &CodegenPrefs) -> &GeneratorInfo {
+        self.generators
+            .iter()
+            .find(|g| g.key == prefs.generator)
+            .unwrap_or(&self.generators[0])
     }
 
-    fn request(&self, prefs: &CodegenPrefs) -> &Result<CodegenRequest, String> {
+    pub fn request(&self, prefs: &CodegenPrefs) -> &Result<CodegenRequest, String> {
         if prefs.resolve_variables {
             &self.resolved
         } else {
@@ -87,39 +137,31 @@ impl CodegenModalState {
         }
     }
 
-    /// the snippet for the current prefs, or why the request can't be built.
-    pub fn snippet(&self, prefs: &CodegenPrefs) -> Result<String, String> {
-        self.request(prefs)
-            .as_ref()
-            .map(|req| prefs.generator().generate(req, &prefs.option_values()))
-            .map_err(Clone::clone)
-    }
-
-    pub fn regenerate(&mut self, prefs: &CodegenPrefs) {
-        let code = self.snippet(prefs).unwrap_or_default();
-        self.code = text_editor::Content::with_text(&code);
+    pub fn set_snippet(&mut self, snippet: Result<String, String>) {
+        self.code = text_editor::Content::with_text(snippet.as_deref().unwrap_or_default());
+        self.snippet = snippet;
     }
 }
 
-/// a picker entry; `codegen::CodeGenerator` itself isn't `PartialEq`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// a picker entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Language {
-    pub id: &'static str,
-    pub label: &'static str,
+    pub key: GeneratorKey,
+    pub label: String,
 }
 
-impl From<&'static dyn CodeGenerator> for Language {
-    fn from(generator: &'static dyn CodeGenerator) -> Self {
+impl From<&GeneratorInfo> for Language {
+    fn from(generator: &GeneratorInfo) -> Self {
         Self {
-            id: generator.id(),
-            label: generator.label(),
+            key: generator.key.clone(),
+            label: generator.label.clone(),
         }
     }
 }
 
 impl std::fmt::Display for Language {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str(self.label)
+        f.write_str(&self.label)
     }
 }
 
@@ -144,8 +186,8 @@ pub fn view_codegen_modal<'a>(
     state: &'a CodegenModalState,
     prefs: &'a CodegenPrefs,
 ) -> Element<'a, Message> {
-    let generator = prefs.generator();
-    let values = prefs.option_values();
+    let generator = state.generator(prefs);
+    let values = prefs.option_values(generator);
 
     let title = column![
         text("Generate Code").size(18).font(Font {
@@ -159,10 +201,7 @@ pub fn view_codegen_modal<'a>(
     ]
     .spacing(2);
 
-    let languages: Vec<Language> = codegen::generators()
-        .iter()
-        .map(|g| Language::from(*g))
-        .collect();
+    let languages: Vec<Language> = state.generators.iter().map(Language::from).collect();
     let language_picker = column![
         field_label("Language"),
         pick_list(languages, Some(Language::from(generator)), |lang| {
@@ -191,27 +230,35 @@ pub fn view_codegen_modal<'a>(
     .align_y(Alignment::End);
 
     let mut option_row = row![].spacing(16).align_y(Alignment::Center);
-    for option in generator.options() {
-        let key = option.key;
-        option_row = option_row.push(with_tooltip(
-            checkbox(values.get(option))
-                .label(option.label)
-                .text_size(12)
-                .on_toggle(move |v| wrap(CodegenMessage::OptionToggled(key, v))),
-            option.description,
-            Position::Bottom,
-        ));
+    for option in &generator.options {
+        let key = option.key.clone();
+        let checked = values.get(&option.key).copied().unwrap_or(option.default);
+        let toggle = checkbox(checked)
+            .label(option.label.as_str())
+            .text_size(12)
+            .on_toggle(move |v| wrap(CodegenMessage::OptionToggled(key.clone(), v)));
+        option_row = option_row.push(if option.description.is_empty() {
+            Element::from(toggle)
+        } else {
+            with_tooltip(toggle, option.description.as_str(), Position::Bottom)
+        });
     }
-    let options_section = column![field_label("Options"), option_row.wrap()].spacing(6);
+    let options_section: Element<'a, Message> = if generator.options.is_empty() {
+        Space::new().into()
+    } else {
+        column![field_label("Options"), option_row.wrap()]
+            .spacing(6)
+            .into()
+    };
 
-    let snippet = state.snippet(prefs);
-    let code_view: Element<'a, Message> = match &snippet {
+    let snippet = &state.snippet;
+    let code_view: Element<'a, Message> = match snippet {
         Ok(_) => text_editor(&state.code)
             .on_action(|action| wrap(CodegenMessage::EditorAction(action)))
             .highlight_with::<crate::theme::syntax::Highlighter>(
                 crate::theme::syntax::Settings {
                     theme: crate::theme::syntax(),
-                    token: generator.syntax().to_string(),
+                    token: generator.syntax.clone(),
                 },
                 crate::theme::syntax::Highlight::to_format,
             )
@@ -220,13 +267,9 @@ pub fn view_codegen_modal<'a>(
             .padding(12)
             .height(Length::Fixed(340.0))
             .into(),
-        Err(e) => container(
-            text(format!("Couldn't build the request: {e}"))
-                .size(13)
-                .style(|_: &Theme| text::Style {
-                    color: Some(crate::theme::colors().error),
-                }),
-        )
+        Err(e) => container(text(e.as_str()).size(13).style(|_: &Theme| text::Style {
+            color: Some(crate::theme::colors().error),
+        }))
         .padding(12)
         .width(Length::Fill)
         .height(Length::Fixed(340.0))
@@ -248,7 +291,7 @@ pub fn view_codegen_modal<'a>(
         .style(button::secondary);
 
     let footer = row![
-        muted("Pre-request scripts and plugin hooks aren't applied."),
+        muted("Pre-request scripts and plugin request hooks aren't applied."),
         iced::widget::space::horizontal(),
         copy_btn,
         close_btn,

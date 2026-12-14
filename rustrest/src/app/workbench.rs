@@ -522,6 +522,7 @@ pub fn send_pressed(app: &mut Rustrest) -> Task<Message> {
                 &Some(effective_env),
                 collection_vars.as_deref(),
                 collection_auth,
+                &mut app.plugins.plugin_manager,
             ) {
                 Ok(compiled) => compiled,
                 Err(e) => {

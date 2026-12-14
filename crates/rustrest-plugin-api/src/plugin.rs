@@ -1,3 +1,5 @@
+use crate::auth::{AuthContext, AuthResult};
+use crate::codegen::{CodegenOptions, CodegenRequest};
 use crate::hooks::{RequestContext, ResponseContext, RightPanelAction, RightPanelContext};
 use crate::language_server::LanguageServerCommand;
 use crate::network::HttpResponseData;
@@ -119,5 +121,27 @@ pub trait Plugin: Default + Send + 'static {
         _server_id: &str,
     ) -> Option<serde_json::Value> {
         None
+    }
+
+    /// `generator_id` is one this plugin declared via `Capability::CodeGenerator`.
+    /// Returns the snippet; an `Err` is shown in place of it. Called on every
+    /// option toggle, so it should be fast and side-effect free.
+    fn generate_code(
+        &mut self,
+        generator_id: &str,
+        _request: CodegenRequest,
+        _options: CodegenOptions,
+    ) -> Result<String, String> {
+        Err(format!(
+            "code generator '{generator_id}' is not implemented"
+        ))
+    }
+
+    /// `provider_id` is one this plugin declared via `Capability::AuthProvider`.
+    /// Runs synchronously on every send, so it can't wait on a network call -
+    /// fetch and cache tokens ahead of time (e.g. from a command) instead.
+    /// An `Err` aborts the send and is shown to the user.
+    fn apply_auth(&mut self, provider_id: &str, _ctx: AuthContext) -> Result<AuthResult, String> {
+        Err(format!("auth provider '{provider_id}' is not implemented"))
     }
 }
